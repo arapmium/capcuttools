@@ -2930,6 +2930,57 @@ async function launchBotBrowser(browserPref, options = {}) {
   return { browser, context: null, browserType: 'chromium', executablePath: null, isPersistent: false };
 }
 
+// ─── CARI EMAIL TERIKAT ASLI DARI RIWAYAT FILE LOKAL ─────────────────────────
+function findKnownBoundEmail(gsuiteEmail, maskedHint = '', rawLine = '') {
+  const gLower = (gsuiteEmail || '').trim().toLowerCase();
+  const candidates = [];
+
+  if (rawLine) {
+    rawLine.split(/[:|\s]+/).forEach(p => {
+      const t = p.trim();
+      if (t.includes('@') && !t.includes('*') && t.toLowerCase() !== gLower) {
+        candidates.push(t);
+      }
+    });
+  }
+
+  const filesToScan = [AKUN_TERKAIT_FILE, AKUN_RESET_FILE, AKUN_LEPAS_GOOGLE_FILE, RESULT_FILE];
+  for (const fp of filesToScan) {
+    if (!fs.existsSync(fp)) continue;
+    try {
+      const lines = fs.readFileSync(fp, 'utf8').split('\n');
+      for (const l of lines) {
+        const lower = l.toLowerCase();
+        if (gLower && !lower.includes(gLower)) continue;
+        l.split(/[:|\s]+/).forEach(p => {
+          const clean = p.replace(/^gsuite:/i, '').trim();
+          if (clean.includes('@') && !clean.includes('*') && clean.toLowerCase() !== gLower && !clean.startsWith('http')) {
+            candidates.push(clean);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  if (candidates.length === 0) return null;
+
+  // Jika ada petunjuk tersensor (misal l***0@arapmium.web.id), prioritaskan yang cocok domain & huruf awal/akhir
+  if (maskedHint && maskedHint.includes('@')) {
+    const [mUser, mDom] = maskedHint.toLowerCase().split('@');
+    const matched = candidates.find(c => {
+      const [cUser, cDom] = c.toLowerCase().split('@');
+      if (cDom !== mDom) return false;
+      const prefix = mUser.split('*')[0] || '';
+      const suffix = mUser.split('*').pop() || '';
+      return (!prefix || cUser.startsWith(prefix)) && (!suffix || cUser.endsWith(suffix));
+    });
+    if (matched) return matched;
+  }
+
+  const arapMatch = candidates.find(c => c.toLowerCase().endsWith(`@${TMAIL_DOMAIN.toLowerCase()}`));
+  return arapMatch || candidates[0];
+}
+
 // ─── BIND EMAIL TO CAPCUT ACCOUNT ────────────────────────────────────────────
 async function bindEmailToAccount(page, targetEmail, tmailApiUrl, tmailApiKey) {
   log('BIND', `Memulai proses pengaitan email ke CapCut: ${targetEmail}...`);
@@ -2986,14 +3037,32 @@ async function bindEmailToAccount(page, targetEmail, tmailApiUrl, tmailApiKey) {
 
   await wait(2500);
 
-  // Cek apakah akun ini sudah punya email terikat sebelumnya
+  // Cek apakah akun ini sudah punya email terikat sebelumnya (abaikan teks tombol Ubah/Change/Tautkan)
   const alreadyBound = await page.evaluate(() => {
-    const emailItem = document.querySelector('.bindItem-bKtjc4, div[class*="bindItem-"]');
-    if (emailItem) {
-      const text = emailItem.textContent || '';
-      if (text.includes('@') && !text.includes('TikTok') && !text.includes('Google')) {
-        const match = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-        return match ? match[0].trim() : text.trim();
+    const items = Array.from(document.querySelectorAll('.bindItem-bKtjc4, div[class*="bindItem-"]'));
+    for (const item of items) {
+      const full = item.textContent || '';
+      if (/TikTok|Google|Facebook|Apple/i.test(full)) continue;
+      if (!full.includes('@')) continue;
+
+      const clone = item.cloneNode(true);
+      clone.querySelectorAll('button').forEach(b => b.remove());
+      const candidates = Array.from(clone.querySelectorAll('span, div, p'))
+        .map(el => (el.textContent || '').trim())
+        .filter(t => t && t.includes('@') && !/^email$/i.test(t));
+
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => a.length - b.length);
+        return candidates[0]
+          .replace(/^email\s*/i, '')
+          .replace(/(ubah|change|link|tautkan|edit)$/i, '')
+          .trim();
+      }
+
+      const fallbackTxt = (clone.textContent || '').replace(/^email\s*/i, '').replace(/\s+/g, ' ').trim();
+      const match = fallbackTxt.match(/[^\s]+@[^\s]+/);
+      if (match) {
+        return match[0].replace(/(ubah|change|link|tautkan|edit)$/i, '').trim();
       }
     }
     return null;
@@ -3401,7 +3470,7 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
       await page.evaluate(() => {
         const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
         if (!modal) return;
-        const sendBtn = Array.from(modal.querySelectorAll('button, span, a')).find(el => /^(Send code|Kirim kode|Get code|Dapatkan kode)$/i.test((el.textContent || '').trim()));
+        const sendBtn = Array.from(modal.querySelectorAll('button, span, a')).find(el => /^(Send code|Send|Kirim kode|Kirim|Get code|Dapatkan kode)$/i.test((el.textContent || '').trim()));
         if (sendBtn) sendBtn.click();
       }).catch(() => {});
       await wait(2000);
@@ -3455,7 +3524,7 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
         const btn = row.querySelector('button');
         const btnText = btn ? (btn.textContent || '').trim() : '';
         if (/^(Link|Tautkan|Hubungkan|Connect)$/i.test(btnText)) return true;
-        if (/^(Unlink|Putuskan|Lepaskan)$/i.test(btnText)) return false;
+        if (/unlink|putus|lepas/i.test(btnText)) return false;
       }
     }
     return true;
@@ -4795,11 +4864,24 @@ async function processAccount(email, password, rawLine) {
 
       log('MODE', `Mode: ${modeDesc}`);
       const { email: randomEmail } = await generateRandomEmail(TMAIL_DOMAIN, TMAIL_API_URL);
-      const boundEmail = await bindEmailToAccount(page, randomEmail, TMAIL_API_URL, TMAIL_API_KEY);
+      let boundEmail = await bindEmailToAccount(page, randomEmail, TMAIL_API_URL, TMAIL_API_KEY);
 
-      // Catat ke file akun_terkait.txt
-      const recordLine = `${email}:${password}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
-      fs.appendFileSync(AKUN_TERKAIT_FILE, recordLine + '\n', 'utf8');
+      // Jika di Account Center email sudah tertaut & disensor (l***0@arapmium.web.id), cari email aslinya di riwayat lokal
+      if (boundEmail && boundEmail.includes('*')) {
+        const resolvedEmail = findKnownBoundEmail(email, boundEmail, rawLine);
+        if (resolvedEmail) {
+          log('INFO', `Email tersensor (${boundEmail}) cocok dengan riwayat lokal: ${resolvedEmail}`);
+          boundEmail = resolvedEmail;
+        } else if (doReset || doUnlink) {
+          throw new Error(`Akun ini sudah memiliki email terikat tersensor (${boundEmail}) dan email aslinya belum tercatat di akun_terkait.txt / result.txt. Jalankan pakai akun GSuite fresh atau tambahkan email asli (gsuite|pass|email_terkait).`);
+        }
+      }
+
+      // Catat ke file akun_terkait.txt (hanya jika tidak tersensor)
+      if (!boundEmail.includes('*')) {
+        const recordLine = `${email}:${password}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
+        fs.appendFileSync(AKUN_TERKAIT_FILE, recordLine + '\n', 'utf8');
+      }
 
       let finalPassword = password;
       let googleUnlinked = false;
@@ -4879,6 +4961,10 @@ async function processAccount(email, password, rawLine) {
       try {
         const { email: randomEmail } = await generateRandomEmail(TMAIL_DOMAIN, TMAIL_API_URL);
         boundEmail = await bindEmailToAccount(page, randomEmail, TMAIL_API_URL, TMAIL_API_KEY);
+        if (boundEmail && boundEmail.includes('*')) {
+          const resolvedEmail = findKnownBoundEmail(email, boundEmail, rawLine);
+          if (resolvedEmail) boundEmail = resolvedEmail;
+        }
       } catch (bindErr) {
         log('WARN', `Gagal mengaitkan email: ${bindErr.message}. Link cashier tetap tersimpan.`);
       }
