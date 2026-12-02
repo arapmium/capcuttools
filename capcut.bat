@@ -83,26 +83,28 @@ echo  [3] CapCut DAFTAR Akun Baru (@arapmium.web.id)
 echo  [4] CapCut DAFTAR + JOIN Tim CapCut
 echo  [5] CapCut LOGIN + JOIN Tim CapCut
 echo  [6] CapCut RESET Password Akun CapCut
+echo  [7] CapCut KAITKAN EMAIL + RESET PASSWORD + UNLINK GOOGLE (All-in-One)
+echo  [8] CapCut KAITKAN EMAIL + RESET PASSWORD
 echo.
 echo -------------------------------------------------------------------------
 echo  MENU CANVA AUTOMATION (OUTLOOKREADER V2):
 echo -------------------------------------------------------------------------
-echo  [7] Canva SIGN UP - Daftar Akun Canva Baru (Auto OTP Outlook)
-echo  [8] Canva RESET   - Reset Password Akun Canva (Auto OTP Outlook)
-echo  [9] Edit Antrean Canva (Buka 'akun_canva.txt' di Notepad)
+echo  [9]  Canva SIGN UP - Daftar Akun Canva Baru (Auto OTP Outlook)
+echo  [10] Canva RESET   - Reset Password Akun Canva (Auto OTP Outlook)
+echo  [11] Edit Antrean Canva (Buka 'akun_canva.txt' di Notepad)
 echo.
 echo -------------------------------------------------------------------------
 echo  LAINNYA:
 echo -------------------------------------------------------------------------
-echo  [10] Jalankan Bot Telegram Pusat Kendali (telebot.js)
-echo  [11] Edit Antrean CapCut (Buka 'gsuite' di Notepad)
-echo  [12] Edit Pengaturan / Proxy (Buka '.env' di Notepad)
+echo  [12] Jalankan Bot Telegram Pusat Kendali (telebot.js)
+echo  [13] Edit Antrean CapCut (Buka 'gsuite' di Notepad)
+echo  [14] Edit Pengaturan / Proxy (Buka '.env' di Notepad)
 echo  [0]  Keluar
 echo -------------------------------------------------------------------------
 echo.
 
 set "CHOICE="
-set /p "CHOICE=Pilih nomor menu [1-12 / 0] lalu tekan Enter: "
+set /p "CHOICE=Pilih nomor menu [1-14 / 0] lalu tekan Enter: "
 if defined CHOICE set "CHOICE=!CHOICE: =!"
 
 if "%CHOICE%"=="1" goto SET_TEAM
@@ -111,12 +113,14 @@ if "%CHOICE%"=="3" goto SET_DAFTAR
 if "%CHOICE%"=="4" goto SET_DAFTAR_JOIN
 if "%CHOICE%"=="5" goto SET_LOGIN_JOIN
 if "%CHOICE%"=="6" goto SET_RESET
-if "%CHOICE%"=="7" goto SET_CANVA_SIGNUP
-if "%CHOICE%"=="8" goto SET_CANVA_RESET
-if "%CHOICE%"=="9" goto EDIT_CANVA
-if "%CHOICE%"=="10" goto RUN_TELEBOT
-if "%CHOICE%"=="11" goto EDIT_GSUITE
-if "%CHOICE%"=="12" goto EDIT_ENV
+if "%CHOICE%"=="7" goto SET_BIND_FULL
+if "%CHOICE%"=="8" goto SET_BIND_RESET
+if "%CHOICE%"=="9" goto SET_CANVA_SIGNUP
+if "%CHOICE%"=="10" goto SET_CANVA_RESET
+if "%CHOICE%"=="11" goto EDIT_CANVA
+if "%CHOICE%"=="12" goto RUN_TELEBOT
+if "%CHOICE%"=="13" goto EDIT_GSUITE
+if "%CHOICE%"=="14" goto EDIT_ENV
 if "%CHOICE%"=="0" exit /b 0
 
 goto MENU
@@ -155,6 +159,18 @@ goto TAHAP_JUMLAH_AKUN
 set "TARGET_RUNNER=capcut"
 set "planmode=reset_password"
 set "MODE_LABEL=CAPCUT RESET PASSWORD"
+goto TAHAP_JUMLAH_AKUN
+
+:SET_BIND_FULL
+set "TARGET_RUNNER=capcut"
+set "planmode=bind_reset_unlink"
+set "MODE_LABEL=CAPCUT KAITKAN EMAIL + RESET PASSWORD + UNLINK GOOGLE"
+goto TAHAP_JUMLAH_AKUN
+
+:SET_BIND_RESET
+set "TARGET_RUNNER=capcut"
+set "planmode=bind_reset"
+set "MODE_LABEL=CAPCUT KAITKAN EMAIL + RESET PASSWORD"
 goto TAHAP_JUMLAH_AKUN
 
 :SET_CANVA_SIGNUP

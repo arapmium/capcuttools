@@ -231,6 +231,9 @@ function mulaiBot() {
                 Markup.button.callback('💎 Mulai PRO (Rp14.500)', 'plan_pro'),
             ],
             [
+                Markup.button.callback('🔥 Kaitkan + Reset + Unlink Google', 'menu_bind_center'),
+            ],
+            [
                 Markup.button.callback('✨ Daftar Akun CapCut Baru', 'menu_daftar_capcut'),
             ],
             [
@@ -254,11 +257,14 @@ function mulaiBot() {
                 Markup.button.callback('📑 Lihat Akun Terkait', 'view_terkait'),
             ],
             [
+                Markup.button.callback('🔓 Akun Lepas Google', 'view_lepas_google'),
                 Markup.button.callback('🔐 Akun Ter-Reset', 'view_reset'),
-                Markup.button.callback('❌ Lihat Akun Gagal', 'view_gagal'),
             ],
             [
+                Markup.button.callback('❌ Lihat Akun Gagal', 'view_gagal'),
                 Markup.button.callback('🛑 Hentikan Bot', 'stop_bot'),
+            ],
+            [
                 Markup.button.callback('🏠 Menu Utama', 'back_menu'),
             ],
         ]);
@@ -311,6 +317,7 @@ function mulaiBot() {
         const joinCount = countLinesWithAt(path.join(__dirname, 'akun_join_tim.txt'));
         const boundCount = countLinesWithAt(path.join(__dirname, 'akun_terkait.txt'));
         const resetCount = countLinesWithAt(path.join(__dirname, 'akun_reset_password.txt'));
+        const lepasCount = countLinesWithAt(path.join(__dirname, 'akun_lepas_google.txt'));
         const failCount = countNonEmptyLines(path.join(__dirname, 'akun_gagal.txt'));
 
         const msg =
@@ -323,6 +330,7 @@ function mulaiBot() {
             `• 👥 <b>Akun Join Tim:</b> <b>${joinCount} akun</b>\n` +
             `• 🔗 <b>Akun Terkait Email:</b> <b>${boundCount} akun</b>\n` +
             `• 🔐 <b>Akun Ter-Reset Sandi:</b> <b>${resetCount} akun</b>\n` +
+            `• 🔓 <b>Akun Lepas Google (Mandiri):</b> <b>${lepasCount} akun</b>\n` +
             `• ❌ <b>Akun Gagal:</b> <b>${failCount} akun</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
             `Pilih fitur otomatisasi CapCut di bawah ini:`;
@@ -539,6 +547,39 @@ function mulaiBot() {
             return [];
         }
 
+        if (planMode === 'unlink_only' || planMode === 'unlink_google') {
+            const gsuitePath = path.join(__dirname, 'gsuite');
+            const resetPath = path.join(__dirname, 'akun_reset_password.txt');
+            const terkaitPath = path.join(__dirname, 'akun_terkait.txt');
+            const lepasPath = path.join(__dirname, 'akun_lepas_google.txt');
+
+            const doneLepas = [];
+            if (fs.existsSync(lepasPath)) {
+                fs.readFileSync(lepasPath, 'utf8').split('\n').forEach(l => {
+                    const line = l.trim();
+                    if (!line) return;
+                    const parts = line.split('|');
+                    if (parts[0]) doneLepas.push(parts[0].trim().toLowerCase());
+                    const gm = line.match(/gsuite:([^\s|]+)/i);
+                    if (gm && gm[1]) doneLepas.push(gm[1].trim().toLowerCase());
+                });
+            }
+
+            for (const src of [gsuitePath, resetPath, terkaitPath]) {
+                if (fs.existsSync(src)) {
+                    const list = fs.readFileSync(src, 'utf8').split('\n').filter(l => l.trim() && l.includes('@'));
+                    const pend = list.filter(a => {
+                        const parts = a.split(/[:|]/);
+                        const p0 = parts[0] ? parts[0].trim().toLowerCase() : '';
+                        const p2 = parts[2] ? parts[2].trim().toLowerCase() : '';
+                        return !doneLepas.includes(p0) && (!p2 || !doneLepas.includes(p2));
+                    });
+                    if (pend.length > 0) return pend;
+                }
+            }
+            return [];
+        }
+
         const gsuitePath = path.join(__dirname, 'gsuite');
         const allAccounts = fs.existsSync(gsuitePath)
             ? fs.readFileSync(gsuitePath, 'utf8').split('\n').filter(l => l.trim() && l.includes('@'))
@@ -550,6 +591,26 @@ function mulaiBot() {
                 ? fs.readFileSync(boundPath, 'utf8').split('\n').map(e => e.split(/[:|]/)[0].trim().toLowerCase()).filter(Boolean)
                 : [];
             return allAccounts.filter(a => !boundAccounts.includes(a.split(/[:|]/)[0].trim().toLowerCase()));
+        }
+
+        if (planMode === 'bind_reset') {
+            const resetPath = path.join(__dirname, 'akun_reset_password.txt');
+            const resetAccounts = fs.existsSync(resetPath)
+                ? fs.readFileSync(resetPath, 'utf8').split('\n').map(e => e.split(/[:|]/)[0].trim().toLowerCase()).filter(Boolean)
+                : [];
+            return allAccounts.filter(a => !resetAccounts.includes(a.split(/[:|]/)[0].trim().toLowerCase()));
+        }
+
+        if (planMode === 'bind_reset_unlink' || planMode === 'full_bind' || planMode === 'bind_unlink') {
+            const lepasPath = path.join(__dirname, 'akun_lepas_google.txt');
+            const doneLepas = [];
+            if (fs.existsSync(lepasPath)) {
+                fs.readFileSync(lepasPath, 'utf8').split('\n').forEach(l => {
+                    const gm = l.match(/gsuite:([^\s|]+)/i);
+                    if (gm && gm[1]) doneLepas.push(gm[1].trim().toLowerCase());
+                });
+            }
+            return allAccounts.filter(a => !doneLepas.includes(a.split(/[:|]/)[0].trim().toLowerCase()));
         }
 
         const donePath = path.join(__dirname, 'akun_sudah_login');
@@ -570,6 +631,12 @@ function mulaiBot() {
             let note = 'Semua akun mungkin sudah selesai diproses (ada di akun_sudah_login) atau antrean kosong.';
             if (planMode === 'bind_only') {
                 note = 'Semua akun di antrean gsuite sudah pernah dikaitkan email (ada di akun_terkait.txt) atau file gsuite masih kosong.';
+            } else if (planMode === 'bind_reset') {
+                note = 'Semua akun di antrean gsuite sudah pernah dikaitkan + di-reset sandinya, atau file gsuite masih kosong.';
+            } else if (planMode === 'bind_reset_unlink' || planMode === 'full_bind' || planMode === 'bind_unlink') {
+                note = 'Semua akun di antrean gsuite sudah selesai diproses lepas Google (ada di akun_lepas_google.txt) atau file gsuite masih kosong.';
+            } else if (planMode === 'unlink_only') {
+                note = 'Tidak ada akun siap Unlink Google di akun_reset_password.txt / akun_terkait.txt, atau semua sudah terlepas.';
             } else if (planMode === 'reset_password') {
                 note = 'Semua akun sudah pernah di-reset password-nya (ada di akun_reset_password.txt) atau tidak ada akun terkait yang ditemukan.';
             }
@@ -608,6 +675,10 @@ function mulaiBot() {
         let modeLabel = `👥 TEAMS (${process.env['seats/kursi'] || '5'} Seats)`;
         if (planMode === 'pro') modeLabel = '💎 PRO (Promo Rp14.500)';
         if (planMode === 'bind_only') modeLabel = '🔗 KAITKAN EMAIL SAJA';
+        if (planMode === 'bind_reset') modeLabel = `🔗🔑 KAITKAN EMAIL + RESET PASSWORD (${process.env.new_password || 'masuk123'})`;
+        if (planMode === 'bind_reset_unlink' || planMode === 'full_bind') modeLabel = `🔥 KAITKAN + RESET + UNLINK GOOGLE (${process.env.new_password || 'masuk123'})`;
+        if (planMode === 'bind_unlink') modeLabel = '🔗🔓 KAITKAN EMAIL + UNLINK GOOGLE';
+        if (planMode === 'unlink_only') modeLabel = '🔓 UNLINK GOOGLE SAJA';
         if (planMode === 'reset_password') modeLabel = `🔑 RESET PASSWORD (${process.env.new_password || 'masuk123'})`;
 
         ctx.reply(
@@ -629,6 +700,10 @@ function mulaiBot() {
         let modeLabel = `👥 TEAMS (${process.env['seats/kursi'] || '5'} Seats)`;
         if (planMode === 'pro') modeLabel = '💎 PRO (Promo Rp14.500)';
         if (planMode === 'bind_only') modeLabel = '🔗 KAITKAN EMAIL SAJA';
+        if (planMode === 'bind_reset') modeLabel = `🔗🔑 KAITKAN EMAIL + RESET PASSWORD (${newPassEnv})`;
+        if (planMode === 'bind_reset_unlink' || planMode === 'full_bind') modeLabel = `🔥 KAITKAN + RESET + UNLINK GOOGLE (${newPassEnv})`;
+        if (planMode === 'bind_unlink') modeLabel = '🔗🔓 KAITKAN EMAIL + UNLINK GOOGLE';
+        if (planMode === 'unlink_only') modeLabel = '🔓 UNLINK GOOGLE SAJA';
         if (planMode === 'reset_password') modeLabel = `🔑 RESET PASSWORD (${newPassEnv})`;
         if (planMode === 'register' || planMode === 'daftar') modeLabel = '✨ DAFTAR AKUN BARU CAPCUT';
         if (planMode === 'daftar_join') modeLabel = '✨ DAFTAR + JOIN TIM CAPCUT';
@@ -640,6 +715,14 @@ function mulaiBot() {
         let descText = 'Proses otomatisasi sedang berjalan. Link cashier akan otomatis dikirimkan ke chat ini begitu berhasil didapatkan.';
         if (planMode === 'bind_only') {
             descText = 'Proses otomatisasi sedang berjalan. Email akan otomatis dikaitkan ke akun CapCut via @arapmium.web.id.';
+        } else if (planMode === 'bind_reset') {
+            descText = `Proses gabungan berjalan: Bot akan login Google -> Kaitkan email @arapmium.web.id -> Reset Password (${newPassEnv}) secara otomatis dalam 1 sesi.`;
+        } else if (planMode === 'bind_reset_unlink' || planMode === 'full_bind') {
+            descText = `Proses ALL-IN-ONE berjalan: Bot akan login Google -> Kaitkan email @arapmium.web.id -> Set/Reset Password (${newPassEnv}) -> Unlink Google agar akun berdiri sendiri. Hasil dicatat di akun_lepas_google.txt.`;
+        } else if (planMode === 'bind_unlink') {
+            descText = 'Proses gabungan berjalan: Kaitkan email @arapmium.web.id -> Unlink Google.';
+        } else if (planMode === 'unlink_only') {
+            descText = 'Bot akan login ke akun terkait dan memutus tautan (Unlink) Google dari Account Center CapCut.';
         } else if (planMode === 'reset_password') {
             descText = `Proses reset password sedang berjalan. Bot akan otomatis membuka forget-password, mengambil link dari ArapMium, dan mengatur password baru (${newPassEnv}).`;
         } else if (planMode === 'register' || planMode === 'daftar') {
@@ -847,6 +930,52 @@ function mulaiBot() {
                     }
                 }
 
+                // 3b. Deteksi marker gabungan (Kaitkan Email + Reset Password + Unlink Google)
+                if (line.includes('###TELE_FULL_BIND_SUCCESS###')) {
+                    try {
+                        const parts = line.split('###').filter(Boolean);
+                        if (parts.length >= 6) {
+                            const fGsuite = parts[1];
+                            const fBound = parts[2];
+                            const fPass = parts[3];
+                            const fReset = parts[4];
+                            const fUnlink = parts[5];
+
+                            sessionSuccess.push({
+                                type: 'full_bind',
+                                email: fGsuite,
+                                boundEmail: fBound,
+                                password: fPass,
+                                resetStatus: fReset,
+                                unlinkStatus: fUnlink,
+                            });
+
+                            const msg =
+                                `🔥 <b>AKUN CAPCUT SELESAI DIPROSES!</b>\n\n` +
+                                `📧 <b>Email CapCut:</b> <code>${escapeHtml(fBound)}</code>\n` +
+                                `🔑 <b>Password CapCut:</b> <code>${escapeHtml(fPass)}</code>\n` +
+                                `👤 <b>GSuite Asal:</b> <code>${escapeHtml(fGsuite)}</code>\n` +
+                                `⚙️ <b>Reset Sandi:</b> <b>${escapeHtml(fReset)}</b> | <b>Unlink Google:</b> <b>${escapeHtml(fUnlink)}</b>\n\n` +
+                                `📋 <b>Login Akun:</b>\n<code>${escapeHtml(fBound)}|${escapeHtml(fPass)}</code>\n\n` +
+                                `📁 <i>Tersimpan di akun_terkait.txt / akun_lepas_google.txt</i>`;
+
+                            const btn = fUnlink !== 'TIDAK'
+                                ? Markup.button.callback('📥 Download akun_lepas_google.txt', 'download_lepas_google')
+                                : Markup.button.callback('📥 Download akun_reset_password.txt', 'download_reset');
+
+                            ctx.reply(msg, {
+                                parse_mode: 'HTML',
+                                ...Markup.inlineKeyboard([[btn]])
+                            }).catch((err) => {
+                                console.error('[TELEGRAM ERR] Gagal kirim notif full_bind:', err.message);
+                                ctx.reply(`🔥 SELESAI!\nEmail: ${fBound}\nPass: ${fPass}\nUnlink: ${fUnlink}`).catch(() => {});
+                            });
+                        }
+                    } catch (e) {
+                        console.error('[TELEGRAM ERR] Parse full bind error:', e.message);
+                    }
+                }
+
                 // 4. Deteksi marker reset password berhasil
                 if (line.includes('###TELE_RESET_SUCCESS###')) {
                     try {
@@ -994,6 +1123,20 @@ function mulaiBot() {
                             });
                         }
                     } catch (_) {}
+                } else if (line.includes('###TELE_FULL_BIND_SUCCESS###')) {
+                    try {
+                        const parts = line.split('###').filter(Boolean);
+                        if (parts.length >= 6) {
+                            sessionSuccess.push({
+                                type: 'full_bind',
+                                email: parts[1],
+                                boundEmail: parts[2],
+                                password: parts[3],
+                                resetStatus: parts[4],
+                                unlinkStatus: parts[5],
+                            });
+                        }
+                    } catch (_) {}
                 } else if (line.includes('###TELE_RESET_SUCCESS###')) {
                     try {
                         const parts = line.split('###').filter(Boolean);
@@ -1040,6 +1183,10 @@ function mulaiBot() {
                 let emptyNote = 'Tidak ada akun yang diproses. Semua akun di antrean gsuite sudah pernah diproses sebelumnya (ada di akun_sudah_login) atau daftar antrean kosong.';
                 if (planMode === 'bind_only') {
                     emptyNote = 'Tidak ada akun yang diproses. Semua akun di antrean gsuite sudah pernah dikaitkan email (ada di akun_terkait.txt) atau daftar antrean kosong.';
+                } else if (planMode === 'bind_reset') {
+                    emptyNote = 'Semua akun di antrean gsuite sudah selesai dikaitkan + di-reset sandinya, atau daftar antrean kosong.';
+                } else if (planMode === 'bind_reset_unlink' || planMode === 'full_bind' || planMode === 'bind_unlink' || planMode === 'unlink_only') {
+                    emptyNote = 'Semua akun sudah selesai diproses lepas Google (ada di akun_lepas_google.txt) atau daftar antrean kosong.';
                 } else if (planMode === 'reset_password') {
                     emptyNote = 'Tidak ada akun yang diproses. Semua akun sudah pernah di-reset password-nya (ada di akun_reset_password.txt) atau daftar antrean kosong.';
                 } else if (planMode === 'daftar_join' || planMode === 'login_join') {
@@ -1075,6 +1222,18 @@ function mulaiBot() {
                     reportMsg += `📁 <i>Semua data tersimpan rapi di file <b>akun_terkait.txt</b></i>\n\n`;
                 } else {
                     reportMsg += `ℹ️ <i>Tidak ada akun yang berhasil dikaitkan email pada sesi ini.</i>\n\n`;
+                }
+            } else if (planMode === 'bind_reset' || planMode === 'bind_reset_unlink' || planMode === 'full_bind' || planMode === 'bind_unlink' || planMode === 'unlink_only') {
+                if (totalSuccess > 0) {
+                    reportMsg += `🔥 <b>RINCIAN AKUN GABUNGAN SELESAI (${totalSuccess}):</b>\n`;
+                    sessionSuccess.forEach((item, idx) => {
+                        reportMsg += `${idx + 1}. <code>${escapeHtml(item.boundEmail)}|${escapeHtml(item.password)}</code>\n` +
+                                     `   👤 <b>GSuite:</b> <code>${escapeHtml(item.email)}</code> | <b>Unlink:</b> <b>${escapeHtml(item.unlinkStatus || '-')}</b>\n\n`;
+                    });
+                    const targetLogFile = planMode === 'bind_reset' ? 'akun_reset_password.txt' : 'akun_lepas_google.txt';
+                    reportMsg += `📁 <i>Semua data tersimpan rapi di file <b>${targetLogFile}</b></i>\n\n`;
+                } else {
+                    reportMsg += `ℹ️ <i>Tidak ada akun yang berhasil diproses pada sesi ini.</i>\n\n`;
                 }
             } else if (planMode === 'reset_password') {
                 if (totalSuccess > 0) {
@@ -1137,6 +1296,14 @@ function mulaiBot() {
             if (planMode === 'bind_only') {
                 if (totalSuccess > 0) {
                     finishButtons.push([Markup.button.callback('📥 Download akun_terkait.txt', 'download_terkait')]);
+                }
+            } else if (planMode === 'bind_reset') {
+                if (totalSuccess > 0) {
+                    finishButtons.push([Markup.button.callback('📥 Download akun_reset_password.txt', 'download_reset')]);
+                }
+            } else if (planMode === 'bind_reset_unlink' || planMode === 'full_bind' || planMode === 'bind_unlink' || planMode === 'unlink_only') {
+                if (totalSuccess > 0) {
+                    finishButtons.push([Markup.button.callback('📥 Download akun_lepas_google.txt', 'download_lepas_google')]);
                 }
             } else if (planMode === 'reset_password') {
                 if (totalSuccess > 0) {
@@ -1516,10 +1683,65 @@ function mulaiBot() {
         askOrRunPlan(ctx, 'pro');
     });
 
+    // ── ACTION: Menu Pusat Kaitkan Email + Reset + Unlink Google ──
+    bot.action('menu_bind_center', async (ctx) => {
+        await ctx.answerCbQuery();
+        const newPassEnv = process.env.new_password || 'masuk123';
+        const gsuiteCount = countLinesWithAt(path.join(__dirname, 'gsuite'));
+        const terkaitCount = countLinesWithAt(path.join(__dirname, 'akun_terkait.txt'));
+        const lepasCount = countLinesWithAt(path.join(__dirname, 'akun_lepas_google.txt'));
+
+        const msg =
+            `🔥 <b>PUSAT KAITKAN EMAIL, RESET SANDI & UNLINK GOOGLE</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `Ubah akun Google GSuite menjadi akun CapCut mandiri dengan email <code>@${escapeHtml(process.env.tmail_domain || 'arapmium.web.id')}</code> + password.\n\n` +
+            `• 📂 <b>Antrean GSuite:</b> <b>${gsuiteCount} akun</b>\n` +
+            `• 🔗 <b>Terkait Email:</b> <b>${terkaitCount} akun</b>\n` +
+            `• 🔓 <b>Sudah Lepas Google:</b> <b>${lepasCount} akun</b>\n` +
+            `• 🔑 <b>Password Baru (.env):</b> <code>${escapeHtml(newPassEnv)}</code>\n\n` +
+            `<b>Pilih mode pengerjaan sekaligus:</b>`;
+
+        await ctx.reply(msg, {
+            parse_mode: 'HTML',
+            ...Markup.inlineKeyboard([
+                [Markup.button.callback('🔥 Kaitkan + Reset Sandi + Unlink Google', 'plan_bind_reset_unlink')],
+                [Markup.button.callback('🔗🔑 Kaitkan Email + Reset Sandi', 'plan_bind_reset')],
+                [Markup.button.callback('🔗 Kaitkan Email Saja', 'plan_bind')],
+                [Markup.button.callback('🔓 Unlink Google Saja (Akun Terkait)', 'plan_unlink_only')],
+                [
+                    Markup.button.callback('🔓 Lihat Lepas Google', 'view_lepas_google'),
+                    Markup.button.callback('📥 Download .txt', 'download_lepas_google')
+                ],
+                [
+                    Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut'),
+                    Markup.button.callback('🏠 Menu Utama', 'back_menu')
+                ],
+            ])
+        });
+    });
+
     // ── ACTION: Pilih Kaitkan Email Saja ──
     bot.action('plan_bind', async (ctx) => {
         await ctx.answerCbQuery();
         askOrRunPlan(ctx, 'bind_only');
+    });
+
+    // ── ACTION: Pilih Kaitkan Email + Reset Password ──
+    bot.action('plan_bind_reset', async (ctx) => {
+        await ctx.answerCbQuery();
+        askOrRunPlan(ctx, 'bind_reset');
+    });
+
+    // ── ACTION: Pilih Kaitkan Email + Reset Password + Unlink Google ──
+    bot.action('plan_bind_reset_unlink', async (ctx) => {
+        await ctx.answerCbQuery();
+        askOrRunPlan(ctx, 'bind_reset_unlink');
+    });
+
+    // ── ACTION: Pilih Unlink Google Saja ──
+    bot.action('plan_unlink_only', async (ctx) => {
+        await ctx.answerCbQuery();
+        askOrRunPlan(ctx, 'unlink_only');
     });
 
     // ── ACTION: Menu Daftar Akun CapCut ──
@@ -1569,7 +1791,7 @@ function mulaiBot() {
     });
 
     // ── ACTION: Callback Pilih Jumlah Akun ──
-    bot.action(/^run_(teams|pro|bind_only|reset_password|register|daftar)_(\d+)$/, async (ctx) => {
+    bot.action(/^run_(teams|pro|bind_only|bind_reset|bind_reset_unlink|bind_unlink|unlink_only|reset_password|register|daftar)_(\d+)$/, async (ctx) => {
         await ctx.answerCbQuery();
         const planMode = ctx.match[1];
         const count = parseInt(ctx.match[2], 10);
@@ -2382,6 +2604,62 @@ function mulaiBot() {
             fs.writeFileSync(resetPath, '', 'utf8');
         }
         ctx.reply('🗑️ <b>Daftar akun ter-reset password berhasil dibersihkan!</b>', { parse_mode: 'HTML', ...capcutMenu() });
+    });
+
+    // ── ACTION: Lihat Akun Lepas Google (akun_lepas_google.txt) ──
+    bot.action('view_lepas_google', async (ctx) => {
+        await ctx.answerCbQuery();
+        const lepasPath = path.join(__dirname, 'akun_lepas_google.txt');
+        if (!fs.existsSync(lepasPath)) {
+            return ctx.reply('ℹ️ Belum ada akun lepas Google. File akun_lepas_google.txt belum dibuat.', capcutMenu());
+        }
+        const content = fs.readFileSync(lepasPath, 'utf8').trim();
+        if (!content) {
+            return ctx.reply('ℹ️ File akun_lepas_google.txt masih kosong.', capcutMenu());
+        }
+        const lines = content.split('\n').filter(l => l.trim());
+        const preview = lines.slice(-5).map((l, i) => `${lines.length - 4 + i}. <code>${escapeHtml(l.slice(0, 75))}</code>`).join('\n');
+
+        await ctx.reply(
+            `🔓 <b>Daftar Akun CapCut Mandiri (Lepas Google):</b>\n` +
+            `• Total akun: <b>${lines.length} akun</b>\n` +
+            `• Format: <code>email|password|gsuite:...|unlinked:...</code>\n\n` +
+            `<b>5 Terakhir:</b>\n${preview}`,
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    [Markup.button.callback('📥 Download akun_lepas_google.txt', 'download_lepas_google')],
+                    [Markup.button.callback('🗑️ Bersihkan Daftar', 'clear_lepas_google')],
+                    [
+                        Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut'),
+                        Markup.button.callback('🏠 Menu Utama', 'back_menu')
+                    ],
+                ])
+            }
+        );
+    });
+
+    bot.action('download_lepas_google', async (ctx) => {
+        await ctx.answerCbQuery();
+        const lepasPath = path.join(__dirname, 'akun_lepas_google.txt');
+        if (fs.existsSync(lepasPath) && fs.readFileSync(lepasPath, 'utf8').trim()) {
+            const count = fs.readFileSync(lepasPath, 'utf8').split('\n').filter(l => l.trim()).length;
+            await ctx.replyWithDocument(
+                { source: lepasPath, filename: 'akun_lepas_google.txt' },
+                { caption: `🔓 File daftar akun CapCut lepas Google (${count} akun)` }
+            );
+        } else {
+            ctx.reply('ℹ️ File akun_lepas_google.txt kosong.');
+        }
+    });
+
+    bot.action('clear_lepas_google', async (ctx) => {
+        await ctx.answerCbQuery();
+        const lepasPath = path.join(__dirname, 'akun_lepas_google.txt');
+        if (fs.existsSync(lepasPath)) {
+            fs.writeFileSync(lepasPath, '', 'utf8');
+        }
+        ctx.reply('🗑️ <b>Daftar akun lepas Google berhasil dibersihkan!</b>', { parse_mode: 'HTML', ...capcutMenu() });
     });
 
     // ── ACTION: Lihat Akun Terdaftar (akun_terdaftar.txt) ──

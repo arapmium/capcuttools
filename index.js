@@ -37,6 +37,7 @@ const AKUN_SUDAH_LOGIN_FILE = path.join(__dirname, 'akun_sudah_login');
 const AKUN_GAGAL_FILE       = path.join(__dirname, 'akun_gagal.txt');
 const AKUN_TERKAIT_FILE     = path.join(__dirname, 'akun_terkait.txt');
 const AKUN_RESET_FILE       = path.join(__dirname, 'akun_reset_password.txt');
+const AKUN_LEPAS_GOOGLE_FILE = path.join(__dirname, 'akun_lepas_google.txt');
 const AKUN_TERDAFTAR_FILE   = path.join(__dirname, 'akun_terdaftar.txt');
 const AKUN_JOIN_TIM_FILE    = path.join(__dirname, 'akun_join_tim.txt');
 const JOIN_ACCOUNTS_FILE    = (process.env.join_accounts_file || process.env.JOIN_ACCOUNTS_FILE || path.join(__dirname, 'akun_login_join.txt')).trim();
@@ -53,6 +54,9 @@ if (!fs.existsSync(AKUN_TERKAIT_FILE)) {
 }
 if (!fs.existsSync(AKUN_RESET_FILE)) {
   fs.writeFileSync(AKUN_RESET_FILE, '', 'utf8');
+}
+if (!fs.existsSync(AKUN_LEPAS_GOOGLE_FILE)) {
+  fs.writeFileSync(AKUN_LEPAS_GOOGLE_FILE, '', 'utf8');
 }
 if (!fs.existsSync(AKUN_TERDAFTAR_FILE)) {
   fs.writeFileSync(AKUN_TERDAFTAR_FILE, '', 'utf8');
@@ -2988,7 +2992,8 @@ async function bindEmailToAccount(page, targetEmail, tmailApiUrl, tmailApiKey) {
     if (emailItem) {
       const text = emailItem.textContent || '';
       if (text.includes('@') && !text.includes('TikTok') && !text.includes('Google')) {
-        return text.trim();
+        const match = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        return match ? match[0].trim() : text.trim();
       }
     }
     return null;
@@ -3229,6 +3234,235 @@ async function bindEmailToAccount(page, targetEmail, tmailApiUrl, tmailApiKey) {
   await wait(4000);
   log('SUCCESS', `🎉 Email ${targetEmail} BERHASIL DIKAITKAN ke akun CapCut!`);
   return targetEmail;
+}
+
+// ─── UNLINK GOOGLE ACCOUNT FROM CAPCUT ACCOUNT CENTER ─────────────────────────
+async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmailApiUrl, tmailApiKey) {
+  log('UNLINK', `Memulai proses Unlink / Putus Tautan Google dari CapCut...`);
+
+  const openSecurityTab = async () => {
+    try {
+      await page.goto('https://www.capcut.com/account-center', {
+        waitUntil: 'domcontentloaded',
+        timeout: 35000,
+      });
+    } catch (navErr) {
+      log('WARN', `Navigasi account-center lambat: ${navErr.message}. Lanjut memproses...`);
+    }
+    await wait(3000);
+
+    // Jika terlempar ke halaman login (sesi habis setelah reset password), login ulang via Email Terikat + Password Baru
+    const curUrl = page.url().toLowerCase();
+    const isLoginScreen = curUrl.includes('/login') || await page.locator('input[type="password"], .lv_new_sign_in_panel_wide-title, button:has-text("Continue with email"), button:has-text("Lanjutkan dengan email")').first().isVisible({ timeout: 1500 }).catch(() => false);
+    if (isLoginScreen && boundEmail && passwordForLogin) {
+      log('INFO', `Sesi login terputus setelah reset sandi. Login ulang via email ${boundEmail}...`);
+      await loginCapCutWithEmail(page, boundEmail, passwordForLogin, tmailApiUrl, tmailApiKey);
+      try {
+        await page.goto('https://www.capcut.com/account-center', {
+          waitUntil: 'domcontentloaded',
+          timeout: 35000,
+        });
+      } catch (_) {}
+      await wait(3000);
+    }
+
+    // Buka tab Sign-in and management (Security / Keamanan)
+    let tabClicked = await page.evaluate(() => {
+      const items = document.querySelectorAll('.Item-U9PBQK, div[class*="Item-"], div[role="menuitem"]');
+      if (items && items.length >= 2) {
+        items[1].click();
+        return true;
+      }
+      return false;
+    }).catch(() => false);
+
+    if (!tabClicked) {
+      const tabLocators = [
+        '.Item-U9PBQK:nth-child(2)',
+        '[key="securityPage"]',
+        'div[role="menuitem"]:nth-child(2)',
+        'text=/Sign-in and management|Security|Keamanan|Masuk dan pengelolaan/i'
+      ];
+      for (const sel of tabLocators) {
+        try {
+          const el = page.locator(sel).first();
+          if (await el.isVisible({ timeout: 2000 })) {
+            await el.click({ force: true });
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+    await wait(2500);
+  };
+
+  await openSecurityTab();
+
+  // Cek status baris Google di Third-party accounts / Sign-in methods
+  const googleRowState = await page.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll('.bindItem-bKtjc4, div[class*="bindItem-"], div[class*="thirdPartyItem"], div[class*="accountItem"], li'));
+    for (const row of rows) {
+      const txt = (row.textContent || '').trim();
+      if (/google/i.test(txt)) {
+        const btn = row.querySelector('button') || Array.from(row.querySelectorAll('span, a, div[role="button"]')).find(el => /^(Unlink|Link|Putuskan|Lepaskan|Hapus tautan|Tautkan|Disconnect|Remove)$/i.test((el.textContent || '').trim()));
+        const btnText = btn ? (btn.textContent || '').trim() : '';
+        return { found: true, btnText, rowText: txt.slice(0, 120) };
+      }
+    }
+    return { found: false, btnText: '', rowText: '' };
+  }).catch(() => ({ found: false, btnText: '', rowText: '' }));
+
+  log('FIND', `Status baris Google: ${googleRowState.found ? `Ditemukan (Tombol: "${googleRowState.btnText}")` : 'Tidak ditemukan baris spesifik, mencari via teks Google...'}`);
+
+  if (googleRowState.found && /^(Link|Tautkan|Hubungkan|Connect)$/i.test(googleRowState.btnText)) {
+    log('OK', 'Akun Google sudah tidak tertaut (sudah ter-unlink sebelumnya)!');
+    return { unlinked: true, note: 'Sudah terlepas sebelumnya' };
+  }
+
+  // Klik tombol Unlink / Putuskan pada baris Google
+  let unlinkClicked = await page.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll('.bindItem-bKtjc4, div[class*="bindItem-"], div[class*="thirdParty"], div[class*="item-"], div[class*="Item-"]'));
+    for (const row of rows) {
+      const txt = (row.textContent || '').trim();
+      if (/google/i.test(txt) && txt.length < 250) {
+        const btns = Array.from(row.querySelectorAll('button, [role="button"], a'));
+        const uBtn = btns.find(b => /unlink|putus|lepas|hapus|remove|disconnect/i.test((b.textContent || '').trim()));
+        if (uBtn) {
+          uBtn.click();
+          return true;
+        }
+        if (btns.length === 1 && !/^(link|tautkan|hubungkan)$/i.test((btns[0].textContent || '').trim())) {
+          btns[0].click();
+          return true;
+        }
+      }
+    }
+    return false;
+  }).catch(() => false);
+
+  if (!unlinkClicked) {
+    const unlinkLocators = [
+      'div:has(span:text-is("Google")) button:has-text("Unlink")',
+      'div:has(span:text-is("Google")) button:has-text("Putuskan")',
+      'div:has(span:text-is("Google")) button:has-text("Lepaskan")',
+      '.bindItem-bKtjc4:has-text("Google") button',
+      'div[class*="bindItem-"]:has-text("Google") button',
+      'button:has-text("Unlink")',
+      'button:has-text("Putuskan tautan")',
+      'button:has-text("Putuskan")',
+      'button:has-text("Lepaskan")'
+    ];
+    for (const sel of unlinkLocators) {
+      try {
+        const btn = page.locator(sel).first();
+        if (await btn.isVisible({ timeout: 1500 })) {
+          await btn.click({ force: true });
+          unlinkClicked = true;
+          log('CLICK', `Klik tombol Unlink Google via: ${sel}`);
+          break;
+        }
+      } catch (_) {}
+    }
+  } else {
+    log('CLICK', 'Tombol Unlink pada baris Google berhasil diklik');
+  }
+
+  if (!unlinkClicked) {
+    log('WARN', 'Tombol Unlink Google tidak ditemukan atau akun Google sudah tidak terhubung.');
+    return { unlinked: false, note: 'Tombol Unlink tidak ditemukan' };
+  }
+
+  await wait(2500);
+
+  // Tangani modal konfirmasi Unlink (dan jika CapCut meminta verifikasi OTP / Password saat Unlink)
+  for (let step = 0; step < 3; step++) {
+    const modalState = await page.evaluate(() => {
+      const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+      if (!modal || !modal.offsetParent) return { open: false };
+      const text = (modal.textContent || '').trim();
+      const input = modal.querySelector('input');
+      const hasSendCodeBtn = Array.from(modal.querySelectorAll('button, span, a')).some(el => /send code|kirim kode|get code|dapatkan kode|resend/i.test((el.textContent || '').trim()));
+      const inputType = input ? (input.getAttribute('type') || 'text') : null;
+      const placeholder = input ? (input.getAttribute('placeholder') || '') : '';
+      return { open: true, text: text.slice(0, 200), hasInput: !!input, inputType, placeholder, hasSendCodeBtn };
+    }).catch(() => ({ open: false }));
+
+    if (!modalState.open) break;
+
+    // Jika modal meminta OTP email untuk konfirmasi Unlink
+    if (modalState.hasInput && (/code|kode|otp|verif/i.test(modalState.placeholder) || /verification|kode verifikasi|send code|kirim kode/i.test(modalState.text))) {
+      log('OTP', 'CapCut meminta verifikasi kode OTP email untuk Unlink Google...');
+      // Klik tombol Send Code jika ada dan belum diklik
+      await page.evaluate(() => {
+        const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+        if (!modal) return;
+        const sendBtn = Array.from(modal.querySelectorAll('button, span, a')).find(el => /^(Send code|Kirim kode|Get code|Dapatkan kode)$/i.test((el.textContent || '').trim()));
+        if (sendBtn) sendBtn.click();
+      }).catch(() => {});
+      await wait(2000);
+
+      if (boundEmail) {
+        const otpUnlink = await fetchTMailOtp(boundEmail, tmailApiUrl, tmailApiKey, 65, log);
+        if (otpUnlink) {
+          log('INPUT', `Memasukkan kode OTP Unlink [${otpUnlink}]...`);
+          const modalInp = page.locator('div[role="dialog"] input, .arco-modal input').first();
+          await modalInp.fill(otpUnlink).catch(() => {});
+          await wait(500);
+        }
+      }
+    } else if (modalState.hasInput && modalState.inputType === 'password' && passwordForLogin) {
+      log('INPUT', 'CapCut meminta konfirmasi password untuk Unlink Google...');
+      const pwdInp = page.locator('div[role="dialog"] input[type="password"], .arco-modal input[type="password"]').first();
+      await pwdInp.fill(passwordForLogin).catch(() => {});
+      await wait(500);
+    }
+
+    // Klik tombol konfirmasi utama di dalam modal (Unlink / Confirm / Putuskan / Ya / Continue)
+    const confirmed = await page.evaluate(() => {
+      const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+      if (!modal) return false;
+      const btns = Array.from(modal.querySelectorAll('button'));
+      const target = btns.find(b => /^(Unlink|Confirm|Konfirmasi|Putuskan|Putuskan tautan|Lepaskan|Continue|Lanjutkan|OK|Ya|Yes|Delete|Hapus)$/i.test((b.textContent || '').trim()))
+        || modal.querySelector('button.lv-btn-primary, button.arco-btn-primary, button.lv-btn-danger, button.arco-btn-status-danger');
+      if (target) {
+        target.click();
+        return true;
+      }
+      return false;
+    }).catch(() => false);
+
+    if (!confirmed) {
+      const confirmLoc = page.locator('div[role="dialog"] button.lv-btn-primary, div[role="dialog"] button.arco-btn-primary, div[role="dialog"] button:has-text("Unlink"), div[role="dialog"] button:has-text("Confirm"), div[role="dialog"] button:has-text("Konfirmasi"), div[role="dialog"] button:has-text("Putuskan")').last();
+      if (await confirmLoc.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await confirmLoc.click({ force: true });
+      }
+    }
+
+    await wait(3000);
+  }
+
+  // Verifikasi akhir apakah baris Google sudah berubah menjadi "Link" / "Tautkan"
+  const afterUnlink = await page.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll('.bindItem-bKtjc4, div[class*="bindItem-"], div[class*="thirdParty"]'));
+    for (const row of rows) {
+      const txt = (row.textContent || '').trim();
+      if (/google/i.test(txt)) {
+        const btn = row.querySelector('button');
+        const btnText = btn ? (btn.textContent || '').trim() : '';
+        if (/^(Link|Tautkan|Hubungkan|Connect)$/i.test(btnText)) return true;
+        if (/^(Unlink|Putuskan|Lepaskan)$/i.test(btnText)) return false;
+      }
+    }
+    return true;
+  }).catch(() => true);
+
+  if (afterUnlink) {
+    log('SUCCESS', '🎉 Akun Google BERHASIL DI-UNLINK (diputus tautannya) dari CapCut!');
+    return { unlinked: true, note: 'Unlinked' };
+  } else {
+    log('WARN', 'Tombol Google masih berstatus terhubung (kemungkinan CapCut mewajibkan password disetel lebih dulu atau sesi perlu refresh).');
+    return { unlinked: false, note: 'Masih tertaut' };
+  }
 }
 
 // ─── RESET CAPCUT PASSWORD VIA FORGET PASSWORD ───────────────────────────────
@@ -4325,6 +4559,37 @@ async function processAccount(email, password, rawLine) {
       return { success: true, email, boundEmail: targetEmail, newPassword: NEW_PASSWORD };
     }
 
+    // ─── KHUSUS MODE: UNLINK GOOGLE DARI AKUN YANG SUDAH TERKAIT ──────────────
+    if (PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') {
+      log('MODE', `Mode: UNLINK GOOGLE CAPCUT (${email})`);
+
+      let targetEmail = email;
+      let targetPass = password || NEW_PASSWORD;
+      if (rawLine && rawLine.includes('@')) {
+        const parts = rawLine.split(/[:|]/);
+        const arapMatch = parts.find(p => p.trim().includes(`@${TMAIL_DOMAIN}`) || (p.includes('@') && !p.includes('dewaa.id') && !p.includes('gmail.com')));
+        if (arapMatch) {
+          targetEmail = arapMatch.trim();
+        } else if (parts.length >= 3 && parts[2].includes('@')) {
+          targetEmail = parts[2].trim();
+        }
+        if (parts.length >= 2 && parts[1] && !parts[1].includes('@')) {
+          targetPass = parts[1].trim();
+        }
+      }
+
+      await loginCapCutWithEmail(page, targetEmail, targetPass, TMAIL_API_URL, TMAIL_API_KEY);
+      const unlinkRes = await unlinkGoogleFromAccount(page, targetEmail, targetPass, TMAIL_API_URL, TMAIL_API_KEY);
+
+      const cleanPair = `${targetEmail}|${targetPass}`;
+      fs.appendFileSync(AKUN_LEPAS_GOOGLE_FILE, `${cleanPair}|gsuite:${email}|unlinked:${unlinkRes.unlinked ? 'YA' : 'CEK'}\n`, 'utf8');
+      moveAccountToDone(email, rawLine);
+
+      console.log(`###TELE_FULL_BIND_SUCCESS###${email}###${targetEmail}###${targetPass}###SUDAH_ADA###${unlinkRes.unlinked ? 'TERLEPAS' : 'GAGAL_UNLINK'}###`);
+      await wait(2000);
+      return { success: true, email, boundEmail: targetEmail, newPassword: targetPass, googleUnlinked: unlinkRes.unlinked };
+    }
+
     // ─── KHUSUS MODE: DAFTAR AKUN CAPCUT BARU (EMAIL ARAPMIUM + PASSWORD) ─────────
     if (PLAN_MODE === 'register' || PLAN_MODE === 'daftar') {
       log('MODE', `Mode: DAFTAR AKUN BARU CAPCUT (@${TMAIL_DOMAIN})`);
@@ -4409,9 +4674,24 @@ async function processAccount(email, password, rawLine) {
     // Login Google
     await loginGoogle(page, email, password);
 
-    // ─── KHUSUS MODE: KAITKAN EMAIL SAJA (Tanpa ambil link pembayaran) ───────────
-    if (PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind') {
-      log('MODE', 'Mode: KAITKAN EMAIL SAJA (Tanpa checkout / cashier link)');
+    // ─── KHUSUS MODE: KAITKAN EMAIL (+ OPSIONAL RESET PASSWORD & UNLINK GOOGLE) ──
+    if (
+      PLAN_MODE === 'bind_only' ||
+      PLAN_MODE === 'bind' ||
+      PLAN_MODE === 'bind_reset' ||
+      PLAN_MODE === 'bind_unlink' ||
+      PLAN_MODE === 'bind_reset_unlink' ||
+      PLAN_MODE === 'full_bind'
+    ) {
+      const doReset = PLAN_MODE === 'bind_reset' || PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind';
+      const doUnlink = PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind';
+
+      let modeDesc = 'KAITKAN EMAIL SAJA';
+      if (doReset && doUnlink) modeDesc = 'KAITKAN EMAIL + RESET PASSWORD + UNLINK GOOGLE (ALL-IN-ONE)';
+      else if (doReset) modeDesc = 'KAITKAN EMAIL + RESET PASSWORD';
+      else if (doUnlink) modeDesc = 'KAITKAN EMAIL + UNLINK GOOGLE';
+
+      log('MODE', `Mode: ${modeDesc}`);
       const { email: randomEmail } = await generateRandomEmail(TMAIL_DOMAIN, TMAIL_API_URL);
       const boundEmail = await bindEmailToAccount(page, randomEmail, TMAIL_API_URL, TMAIL_API_KEY);
 
@@ -4419,14 +4699,50 @@ async function processAccount(email, password, rawLine) {
       const recordLine = `${email}:${password}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
       fs.appendFileSync(AKUN_TERKAIT_FILE, recordLine + '\n', 'utf8');
 
+      let finalPassword = password;
+      let googleUnlinked = false;
+
+      // Tahap 2: Reset / Pasang Kata Sandi CapCut (Wajib sebelum Unlink Google agar akun berdiri sendiri)
+      if (doReset) {
+        log('STEP', `[2/3] Melanjutkan Reset / Set Password CapCut untuk ${boundEmail} -> ${NEW_PASSWORD}...`);
+        await resetCapCutPassword(page, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
+        finalPassword = NEW_PASSWORD;
+
+        const resetRecord = `${email}:${NEW_PASSWORD}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
+        fs.appendFileSync(AKUN_RESET_FILE, resetRecord + '\n', 'utf8');
+      }
+
+      // Tahap 3: Unlink / Lepas Tautan Google dari Account Center CapCut
+      if (doUnlink) {
+        log('STEP', `[3/3] Melanjutkan Unlink Google untuk ${boundEmail}...`);
+        const unlinkRes = await unlinkGoogleFromAccount(
+          page,
+          boundEmail,
+          doReset ? NEW_PASSWORD : null,
+          TMAIL_API_URL,
+          TMAIL_API_KEY
+        );
+        googleUnlinked = !!unlinkRes.unlinked;
+
+        // Simpan ke akun_lepas_google.txt dengan format bersih email|password (dan info asal GSuite)
+        const cleanPass = doReset ? NEW_PASSWORD : password;
+        const cleanPair = `${boundEmail}|${cleanPass}`;
+        fs.appendFileSync(AKUN_LEPAS_GOOGLE_FILE, `${cleanPair}|gsuite:${email}|unlinked:${googleUnlinked ? 'YA' : 'CEK'}\n`, 'utf8');
+        log('RECORD', `Tersimpan di akun_lepas_google.txt: ${cleanPair}`);
+      }
+
       // Pindahkan akun sukses: hapus dari gsuite & tambahkan ke akun_sudah_login
       moveAccountToDone(email, rawLine);
 
-      // Kirim marker khusus ke Telegram
-      console.log(`###TELE_BIND_SUCCESS###${email}###${password}###${boundEmail}###`);
+      // Kirim marker ke Telegram sesuai mode
+      if (doReset || doUnlink) {
+        console.log(`###TELE_FULL_BIND_SUCCESS###${email}###${boundEmail}###${finalPassword}###${doReset ? 'YA' : 'TIDAK'}###${googleUnlinked ? 'TERLEPAS' : (doUnlink ? 'GAGAL_UNLINK' : 'TIDAK')}###`);
+      } else {
+        console.log(`###TELE_BIND_SUCCESS###${email}###${password}###${boundEmail}###`);
+      }
 
       await wait(2000);
-      return { success: true, email, boundEmail };
+      return { success: true, email, boundEmail, newPassword: finalPassword, googleUnlinked };
     }
 
     // Navigasi ke My Edit
@@ -4516,6 +4832,10 @@ async function main() {
   else if (PLAN_MODE === 'daftar_join') planSubtitle = ` (Daftar Akun Baru + Join Tim)`;
   else if (PLAN_MODE === 'login_join') planSubtitle = ` (Login Akun + Join Tim)`;
   else if (PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind') planSubtitle = ' (Kaitkan Email Saja)';
+  else if (PLAN_MODE === 'bind_reset') planSubtitle = ' (Kaitkan Email + Reset Password)';
+  else if (PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind') planSubtitle = ' (Kaitkan Email + Reset Password + Unlink Google)';
+  else if (PLAN_MODE === 'bind_unlink') planSubtitle = ' (Kaitkan Email + Unlink Google)';
+  else if (PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') planSubtitle = ' (Unlink Google Saja)';
   else if (PLAN_MODE.includes('reset')) planSubtitle = ' (Reset Password)';
   console.log(`          Mode: ${PLAN_MODE.toUpperCase()}${planSubtitle}`);
   console.log('======================================================');
@@ -4553,6 +4873,29 @@ async function main() {
             .filter(Boolean)
         : []
     );
+  } else if (PLAN_MODE === 'bind_reset') {
+    const set = new Set();
+    if (fs.existsSync(AKUN_RESET_FILE)) {
+      fs.readFileSync(AKUN_RESET_FILE, 'utf8').split('\n').forEach(e => {
+        const parts = e.split(/[:|]/);
+        if (parts[0] && parts[0].trim()) set.add(parts[0].trim().toLowerCase());
+        if (parts[2] && parts[2].trim()) set.add(parts[2].trim().toLowerCase());
+      });
+    }
+    doneEmails = set;
+  } else if (PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') {
+    const set = new Set();
+    if (fs.existsSync(AKUN_LEPAS_GOOGLE_FILE)) {
+      fs.readFileSync(AKUN_LEPAS_GOOGLE_FILE, 'utf8').split('\n').forEach(line => {
+        const l = line.trim();
+        if (!l) return;
+        const parts = l.split('|');
+        if (parts[0]) set.add(parts[0].trim().toLowerCase());
+        const gMatch = l.match(/gsuite:([^\s|]+)/i);
+        if (gMatch && gMatch[1]) set.add(gMatch[1].trim().toLowerCase());
+      });
+    }
+    doneEmails = set;
   } else if (PLAN_MODE === 'reset_password' || PLAN_MODE === 'reset') {
     const set = new Set();
     if (fs.existsSync(AKUN_RESET_FILE)) {
@@ -4641,21 +4984,26 @@ async function main() {
     ? [...rawAccounts]
     : rawAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
 
-  // Jika mode reset_password dan antrean gsuite kosong/selesai semua, otomatis baca dari akun_terkait.txt
-  if ((PLAN_MODE === 'reset_password' || PLAN_MODE === 'reset') && accounts.length === 0 && fs.existsSync(AKUN_TERKAIT_FILE)) {
-    const fallbackAccounts = fs.readFileSync(AKUN_TERKAIT_FILE, 'utf8')
-      .split('\n')
-      .map(l => l.trim())
-      .filter(l => l && l.includes('@'))
-      .map(line => {
-        const parts = line.split(':');
-        return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : PASSWORD_GOOGLE, raw: line };
-      });
-    const pendingFallback = fallbackAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
-    if (pendingFallback.length > 0) {
-      rawAccounts = fallbackAccounts;
-      accounts = pendingFallback;
-      log('INFO', `Otomatis beralih ke akun_terkait.txt (${accounts.length} akun siap di-reset)`);
+  // Jika mode reset_password atau unlink_only dan antrean gsuite kosong/selesai semua, otomatis baca dari akun_reset_password.txt / akun_terkait.txt
+  if ((PLAN_MODE === 'reset_password' || PLAN_MODE === 'reset' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') && accounts.length === 0) {
+    const sourceFallbackFile = ((PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') && fs.existsSync(AKUN_RESET_FILE) && fs.readFileSync(AKUN_RESET_FILE, 'utf8').trim() !== '')
+      ? AKUN_RESET_FILE
+      : AKUN_TERKAIT_FILE;
+    if (fs.existsSync(sourceFallbackFile)) {
+      const fallbackAccounts = fs.readFileSync(sourceFallbackFile, 'utf8')
+        .split('\n')
+        .map(l => l.trim())
+        .filter(l => l && l.includes('@'))
+        .map(line => {
+          const parts = line.split(':');
+          return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : PASSWORD_GOOGLE, raw: line };
+        });
+      const pendingFallback = fallbackAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
+      if (pendingFallback.length > 0) {
+        rawAccounts = fallbackAccounts;
+        accounts = pendingFallback;
+        log('INFO', `Otomatis beralih ke ${path.basename(sourceFallbackFile)} (${accounts.length} akun siap diproses)`);
+      }
     }
   }
   const MAX_PROCESS = parseInt(process.env.max_process || process.env.MAX_PROCESS || '0', 10);
@@ -4702,9 +5050,11 @@ async function main() {
       ? 'akun_join_tim.txt'
       : ((PLAN_MODE === 'register' || PLAN_MODE === 'daftar')
           ? 'akun_terdaftar.txt'
-          : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
-              ? 'akun_terkait.txt'
-              : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'akun_sudah_login')));
+          : ((PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google')
+              ? 'akun_lepas_google.txt'
+              : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
+                  ? 'akun_terkait.txt'
+                  : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'akun_sudah_login'))));
     log('SUCCESS', `Semua akun sudah pernah diproses (${listName}) atau tidak ada akun tersedia!`);
     process.exit(0);
   }
@@ -4740,9 +5090,11 @@ async function main() {
     ? 'akun_join_tim.txt'
     : ((PLAN_MODE === 'register' || PLAN_MODE === 'daftar')
         ? 'akun_terdaftar.txt'
-        : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
-            ? 'akun_terkait.txt'
-            : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'result.txt')));
+        : ((PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google')
+            ? 'akun_lepas_google.txt'
+            : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
+                ? 'akun_terkait.txt'
+                : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'result.txt'))));
 
   console.log('');
   console.log('------------------------------------------------------');
