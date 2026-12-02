@@ -3249,13 +3249,18 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
     } catch (navErr) {
       log('WARN', `Navigasi account-center lambat: ${navErr.message}. Lanjut memproses...`);
     }
-    await wait(3000);
+    await wait(3500);
 
-    // Jika terlempar ke halaman login (sesi habis setelah reset password), login ulang via Email Terikat + Password Baru
+    // Jika terlempar ke halaman login / beranda tanpa sesi, login ulang via Email Terikat + Password Baru
     const curUrl = page.url().toLowerCase();
-    const isLoginScreen = curUrl.includes('/login') || await page.locator('input[type="password"], .lv_new_sign_in_panel_wide-title, button:has-text("Continue with email"), button:has-text("Lanjutkan dengan email")').first().isVisible({ timeout: 1500 }).catch(() => false);
+    const hasAccountMenu = await page.locator('.Item-U9PBQK, div[class*="bindItem-"], [key="securityPage"]').first().isVisible({ timeout: 2000 }).catch(() => false);
+    const isLoginScreen = !hasAccountMenu && (
+      curUrl.includes('/login') ||
+      !curUrl.includes('account-center') ||
+      await page.locator('input[type="password"], .lv_new_sign_in_panel_wide-title, button:has-text("Continue with email"), button:has-text("Lanjutkan dengan email"), button:has-text("Sign in"), button:has-text("Masuk")').first().isVisible({ timeout: 1500 }).catch(() => false)
+    );
     if (isLoginScreen && boundEmail && passwordForLogin) {
-      log('INFO', `Sesi login terputus setelah reset sandi. Login ulang via email ${boundEmail}...`);
+      log('INFO', `Sesi login tidak aktif (${curUrl}). Login ulang via email ${boundEmail}...`);
       await loginCapCutWithEmail(page, boundEmail, passwordForLogin, tmailApiUrl, tmailApiKey);
       try {
         await page.goto('https://www.capcut.com/account-center', {
@@ -3263,7 +3268,7 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
           timeout: 35000,
         });
       } catch (_) {}
-      await wait(3000);
+      await wait(3500);
     }
 
     // Buka tab Sign-in and management (Security / Keamanan)
@@ -3469,30 +3474,103 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
 async function resetCapCutPassword(page, targetEmail, newPassword = 'masuk123', tmailApiUrl = 'https://arapmium.web.id') {
   log('RESET', `Memulai proses reset password untuk: ${targetEmail}...`);
 
+  const emailSel = 'input.lv_forget_pwd_panel-input, input[type="email"], input[name="email"], input[name="username"], input[placeholder*="email" i], input[placeholder*="surel" i], input[type="text"]';
+
   // Step 1: Buka halaman forget-password
-  try {
-    await page.goto('https://www.capcut.com/forget-password', {
-      waitUntil: 'domcontentloaded',
-      timeout: 35000,
-    });
-  } catch (navErr) {
-    log('WARN', `Navigasi forget-password lambat: ${navErr.message}. Lanjut memproses...`);
+  const openForgetPage = async (clearSession = false) => {
+    if (clearSession) {
+      try {
+        await page.context().clearCookies();
+        log('RESET', 'Session cookie dibersihkan agar /forget-password tidak ter-redirect...');
+      } catch (_) {}
+    }
+    try {
+      await page.goto('https://www.capcut.com/forget-password', {
+        waitUntil: 'domcontentloaded',
+        timeout: 35000,
+      });
+    } catch (navErr) {
+      log('WARN', `Navigasi forget-password lambat: ${navErr.message}. Lanjut memproses...`);
+    }
+    await wait(3000);
+  };
+
+  await openForgetPage(false);
+
+  // Jika masih sedang login (ter-redirect dari /forget-password ke /my-edit atau dashboard), bersihkan cookie & buka ulang
+  let emailVisible = await page.locator(emailSel).first().isVisible({ timeout: 4000 }).catch(() => false);
+  if (!emailVisible || !page.url().toLowerCase().includes('forget')) {
+    log('WARN', `Halaman forget-password tidak tampil langsung (URL: ${page.url()}). Mengulang dengan sesi bersih...`);
+    await openForgetPage(true);
+    emailVisible = await page.locator(emailSel).first().isVisible({ timeout: 6000 }).catch(() => false);
   }
-  await wait(3000);
+
+  // Fallback lewat /account-center/login -> klik Forgot password / Lupa kata sandi jika masih belum muncul
+  if (!emailVisible) {
+    log('WARN', 'Form forget-password belum muncul, mencoba lewat halaman Login -> Lupa kata sandi...');
+    try {
+      await page.goto('https://www.capcut.com/account-center/login', {
+        waitUntil: 'domcontentloaded',
+        timeout: 35000,
+      });
+      await wait(2500);
+      const emailTab = page.locator('span:has-text("Continue with email"), span:has-text("Lanjutkan dengan email"), button:has-text("Email")').first();
+      if (await emailTab.isVisible({ timeout: 3000 }).catch(() => false)) {
+        await emailTab.click({ force: true });
+        await wait(1500);
+      }
+      const forgetLink = page.locator('span:has-text("Forgot password"), span:has-text("Lupa kata sandi"), a:has-text("Forgot"), a:has-text("Lupa"), [class*="forget"]').first();
+      if (await forgetLink.isVisible({ timeout: 3000 }).catch(() => false)) {
+        await forgetLink.click({ force: true });
+        await wait(2500);
+      }
+    } catch (_) {}
+  }
 
   const reqTimestamp = Date.now();
 
   // Step 2: Masukkan email target
-  const emailInput = page.locator('input.lv_forget_pwd_panel-input, input[placeholder*="email" i], input[type="text"]').first();
-  await emailInput.waitFor({ state: 'visible', timeout: 10000 });
-  await emailInput.click();
+  const emailInput = page.locator(emailSel).first();
+  try {
+    await emailInput.waitFor({ state: 'visible', timeout: 15000 });
+  } catch (waitErr) {
+    throw new Error(`Form reset password tidak ditemukan di ${page.url()}: ${waitErr.message}`);
+  }
+  await emailInput.click({ force: true });
+  await emailInput.fill('');
   await emailInput.fill(targetEmail);
   await wait(500);
 
   // Step 3: Klik tombol Konfirmasi untuk minta email reset
   log('CLICK', 'Klik tombol Konfirmasi untuk mengirimkan link reset password...');
-  const confirmBtn = page.locator('button.lv_forget_pwd_panel-btn, button:has-text("Konfirmasi"), button:has-text("Confirm")').first();
-  await confirmBtn.click();
+  let confirmClicked = false;
+  const confirmSelectors = [
+    'button.lv_forget_pwd_panel-btn',
+    'button:has-text("Konfirmasi")',
+    'button:has-text("Confirm")',
+    'button:has-text("Continue")',
+    'button:has-text("Lanjutkan")',
+    'button:has-text("Next")',
+    'button:has-text("Berikutnya")',
+    'button[type="submit"]'
+  ];
+  for (const sel of confirmSelectors) {
+    try {
+      const btn = page.locator(sel).first();
+      if (await btn.isVisible({ timeout: 1500 })) {
+        await btn.click({ force: true });
+        confirmClicked = true;
+        break;
+      }
+    } catch (_) {}
+  }
+  if (!confirmClicked) {
+    await page.evaluate(() => {
+      const btn = document.querySelector('button.lv_forget_pwd_panel-btn, button[type="submit"]') ||
+        Array.from(document.querySelectorAll('button')).find(b => /konfirmasi|confirm|continue|lanjut|next/i.test((b.textContent || '').trim()));
+      if (btn) btn.click();
+    });
+  }
   await wait(4000);
 
   // Cek apakah ada error penolakan dari CapCut
@@ -3545,8 +3623,32 @@ async function resetCapCutPassword(page, targetEmail, newPassword = 'masuk123', 
 
   // Step 8: Klik tombol "Konfirmasi kata sandi"
   log('CLICK', 'Klik tombol Konfirmasi kata sandi...');
-  const submitPwdBtn = page.locator('button:has-text("Konfirmasi kata sandi"), button.lv_forget_pwd_panel-btn-reset, button.lv-btn-primary').first();
-  await submitPwdBtn.click();
+  const submitSelectors = [
+    'button:has-text("Konfirmasi kata sandi")',
+    'button:has-text("Confirm password")',
+    'button.lv_forget_pwd_panel-btn-reset',
+    'button:has-text("Konfirmasi")',
+    'button:has-text("Confirm")',
+    'button.lv-btn-primary',
+    'button[type="submit"]'
+  ];
+  let submitClicked = false;
+  for (const sel of submitSelectors) {
+    try {
+      const btn = page.locator(sel).first();
+      if (await btn.isVisible({ timeout: 1500 })) {
+        await btn.click({ force: true });
+        submitClicked = true;
+        break;
+      }
+    } catch (_) {}
+  }
+  if (!submitClicked) {
+    await page.evaluate(() => {
+      const btn = document.querySelector('button.lv_forget_pwd_panel-btn-reset, button.lv-btn-primary, button[type="submit"]');
+      if (btn) btn.click();
+    });
+  }
   await wait(6000);
 
   // Step 9: Verifikasi keberhasilan
@@ -4705,7 +4807,21 @@ async function processAccount(email, password, rawLine) {
       // Tahap 2: Reset / Pasang Kata Sandi CapCut (Wajib sebelum Unlink Google agar akun berdiri sendiri)
       if (doReset) {
         log('STEP', `[2/3] Melanjutkan Reset / Set Password CapCut untuk ${boundEmail} -> ${NEW_PASSWORD}...`);
-        await resetCapCutPassword(page, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
+        if (browser) {
+          // Gunakan context baru yang bersih (belum login) agar /forget-password tidak ter-redirect ke dashboard
+          let resetContext = null;
+          try {
+            resetContext = await browser.newContext(contextOptions);
+            const resetPage = await resetContext.newPage();
+            await resetPage.setViewportSize({ width: 1440, height: 960 }).catch(() => {});
+            await resetCapCutPassword(resetPage, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
+          } finally {
+            if (resetContext) await resetContext.close().catch(() => {});
+          }
+        } else {
+          await context.clearCookies().catch(() => {});
+          await resetCapCutPassword(page, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
+        }
         finalPassword = NEW_PASSWORD;
 
         const resetRecord = `${email}:${NEW_PASSWORD}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
