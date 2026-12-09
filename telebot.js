@@ -234,38 +234,23 @@ function mulaiBot() {
                 Markup.button.callback('🔥 Kaitkan + Reset + Unlink Google', 'menu_bind_center'),
             ],
             [
-                Markup.button.callback('🌐 Pilih Domain Email', 'menu_tmail_domain'),
+                Markup.button.callback('🔄 Ubah Email CapCut', 'menu_change_email'),
+                Markup.button.callback('🔑 Reset Sandi CapCut', 'menu_reset_password'),
+            ],
+            [
                 Markup.button.callback('✨ Daftar Akun CapCut Baru', 'menu_daftar_capcut'),
+                Markup.button.callback('🌐 Pilih Domain Email', 'menu_tmail_domain'),
             ],
             [
                 Markup.button.callback('✨ Daftar + Join Tim', 'menu_daftar_join'),
                 Markup.button.callback('🔑 Masuk + Join Tim', 'menu_login_join'),
             ],
             [
-                Markup.button.callback('🔗 Kaitkan Email Saja', 'plan_bind'),
-                Markup.button.callback('🔑 Reset Sandi CapCut', 'menu_reset_password'),
+                Markup.button.callback('📂 Kelola Antrean Akun', 'menu_kelola_antrean'),
+                Markup.button.callback('📊 Kelola Hasil & Export', 'menu_kelola_hasil'),
             ],
             [
-                Markup.button.callback('📝 Input Akun GSuite', 'menu_input_gsuite'),
-                Markup.button.callback('📂 Kelola Akun GSuite', 'view_gsuite'),
-            ],
-            [
-                Markup.button.callback('📄 Hasil (result.txt)', 'view_result'),
-                Markup.button.callback('📁 Akun Terdaftar', 'view_daftar'),
-            ],
-            [
-                Markup.button.callback('👥 Akun Join Tim', 'view_join_tim'),
-                Markup.button.callback('📑 Lihat Akun Terkait', 'view_terkait'),
-            ],
-            [
-                Markup.button.callback('🔓 Akun Lepas Google', 'view_lepas_google'),
-                Markup.button.callback('🔐 Akun Ter-Reset', 'view_reset'),
-            ],
-            [
-                Markup.button.callback('❌ Lihat Akun Gagal', 'view_gagal'),
                 Markup.button.callback('🛑 Hentikan Bot', 'stop_bot'),
-            ],
-            [
                 Markup.button.callback('🏠 Menu Utama', 'back_menu'),
             ],
         ]);
@@ -312,6 +297,8 @@ function mulaiBot() {
         delete pendingInput[ctx.chat.id];
 
         const gsuiteCount = countLinesWithAt(path.join(__dirname, 'gsuite'));
+        const capcutQCount = countLinesWithAt(path.join(__dirname, 'akun_capcut.txt'));
+        const resetQCount = countLinesWithAt(path.join(__dirname, 'daftar_email_reset.txt'));
         const doneCount = countLinesWithAt(path.join(__dirname, 'akun_sudah_login'));
         const resultCount = countNonEmptyLines(path.join(__dirname, 'result.txt'));
         const regCount = countLinesWithAt(path.join(__dirname, 'akun_terdaftar.txt'));
@@ -319,6 +306,7 @@ function mulaiBot() {
         const boundCount = countLinesWithAt(path.join(__dirname, 'akun_terkait.txt'));
         const resetCount = countLinesWithAt(path.join(__dirname, 'akun_reset_password.txt'));
         const lepasCount = countLinesWithAt(path.join(__dirname, 'akun_lepas_google.txt'));
+        const ubahCount = countLinesWithAt(path.join(__dirname, 'akun_ubah_email.txt'));
         const failCount = countNonEmptyLines(path.join(__dirname, 'akun_gagal.txt'));
 
         const activeDomain = process.env.tmail_domain || 'arapmium.web.id';
@@ -327,16 +315,13 @@ function mulaiBot() {
         const msg =
             `🎬 <b>PUSAT KENDALI OTOMATISASI CAPCUT</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-            `📊 <b>Ringkasan Data & Antrean CapCut:</b>\n` +
-            `• 🌐 <b>Domain Email Aktif:</b> <code>${escapeHtml(domainDisplay)}</code>\n` +
-            `• 📂 <b>Antrean GSuite:</b> <b>${gsuiteCount} akun</b> <i>(Selesai: ${doneCount})</i>\n` +
-            `• 💳 <b>Hasil Cashier (result.txt):</b> <b>${resultCount} link</b>\n` +
-            `• ✨ <b>Akun Baru Terdaftar:</b> <b>${regCount} akun</b>\n` +
-            `• 👥 <b>Akun Join Tim:</b> <b>${joinCount} akun</b>\n` +
-            `• 🔗 <b>Akun Terkait Email:</b> <b>${boundCount} akun</b>\n` +
-            `• 🔐 <b>Akun Ter-Reset Sandi:</b> <b>${resetCount} akun</b>\n` +
-            `• 🔓 <b>Akun Lepas Google (Mandiri):</b> <b>${lepasCount} akun</b>\n` +
-            `• ❌ <b>Akun Gagal:</b> <b>${failCount} akun</b>\n` +
+            `🌐 <b>Domain Email Aktif:</b> <code>${escapeHtml(domainDisplay)}</code>\n\n` +
+            `📂 <b>Antrean Akun:</b>\n` +
+            `• GSuite: <b>${gsuiteCount}</b> <i>(Selesai: ${doneCount})</i> | CapCut: <b>${capcutQCount}</b> | Reset: <b>${resetQCount}</b>\n\n` +
+            `📊 <b>Hasil Akun Tersimpan:</b>\n` +
+            `• 💳 Cashier: <b>${resultCount}</b> | ✨ Terdaftar: <b>${regCount}</b> | 👥 Join: <b>${joinCount}</b>\n` +
+            `• 🔗 Terkait: <b>${boundCount}</b> | 🔓 Lepas Google: <b>${lepasCount}</b>\n` +
+            `• 🔐 Ter-Reset: <b>${resetCount}</b> | 🔄 Terubah Email: <b>${ubahCount}</b> | ❌ Gagal: <b>${failCount}</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
             `Pilih fitur otomatisasi CapCut di bawah ini:`;
 
@@ -528,6 +513,17 @@ function mulaiBot() {
                 });
             }
 
+            const resetQueuePath = path.join(__dirname, 'daftar_email_reset.txt');
+            if (fs.existsSync(resetQueuePath)) {
+                const rqAccounts = fs.readFileSync(resetQueuePath, 'utf8').split('\n').filter(l => l.trim() && l.includes('@'));
+                const pendingRQ = rqAccounts.filter(a => {
+                    const parts = a.split(/[:|]/);
+                    const p0 = parts[0] ? parts[0].trim().toLowerCase() : '';
+                    return !doneReset.includes(p0);
+                });
+                if (pendingRQ.length > 0) return pendingRQ;
+            }
+
             if (fs.existsSync(gsuitePath)) {
                 const gAccounts = fs.readFileSync(gsuitePath, 'utf8').split('\n').filter(l => l.trim() && l.includes('@'));
                 const pendingG = gAccounts.filter(a => {
@@ -566,6 +562,7 @@ function mulaiBot() {
                 });
             }
             const sources = [
+                path.join(__dirname, 'akun_capcut.txt'),
                 path.join(__dirname, 'akun_ubah_email_queue.txt'),
                 path.join(__dirname, 'gsuite'),
                 path.join(__dirname, 'akun_lepas_google.txt'),
@@ -1977,6 +1974,329 @@ function mulaiBot() {
         }
     });
 
+    // ═══════════════════════════════════════════════════════════════════════════
+    // ── PUSAT KELOLA ANTREAN AKUN (GSUITE | CAPCUT | DAFTAR EMAIL RESET) ──
+    // ═══════════════════════════════════════════════════════════════════════════
+    const QUEUE_DEFS = {
+        gsuite: {
+            label: '📂 Akun GSuite',
+            file: 'gsuite',
+            exportName: 'akun_gsuite.txt',
+            format: 'email|pass',
+            desc: 'Untuk Ambil Link (Team/Pro), Kaitkan Email, Kaitkan+Reset+Lepas Google.',
+            example: 'user1@domain.my.id|masuk123\nuser2@domain.my.id|masuk123',
+        },
+        capcut: {
+            label: '🎬 Akun CapCut',
+            file: 'akun_capcut.txt',
+            exportName: 'akun_capcut.txt',
+            format: 'email|pass',
+            desc: 'Untuk Ubah Email (misal arapmium ➔ aicgpt/arapgege) & Login+Join Tim.',
+            example: 'victorwibowo824@arapmium.web.id|masuk123\nakun2@arapmium.web.id|masuk123',
+        },
+        reset: {
+            label: '🔑 Daftar Email Reset',
+            file: 'daftar_email_reset.txt',
+            exportName: 'daftar_email_reset.txt',
+            format: 'email (atau email|pass)',
+            desc: 'Daftar khusus email/akun CapCut yang ingin di-reset sandinya.',
+            example: 'victorwibowo824@arapmium.web.id\nakun2@aicgpt.my.id',
+        },
+    };
+
+    const RESULT_DEFS = {
+        terkait: {
+            label: '🔗 Akun Terkait',
+            file: 'akun_terkait.txt',
+            format: 'emailgsuite|passgsuite|emailterkait',
+        },
+        lepas: {
+            label: '🔓 Tautkan + Reset + Lepas Google',
+            file: 'akun_lepas_google.txt',
+            format: 'email|pass',
+        },
+        reset: {
+            label: '🔐 Akun Ter-Reset Sandi',
+            file: 'akun_reset_password.txt',
+            format: 'email|pass',
+        },
+        ubah: {
+            label: '🔄 Akun Terubah Email',
+            file: 'akun_ubah_email.txt',
+            format: 'emailbaru|pass',
+        },
+        cashier: {
+            label: '💳 Hasil Cashier Link',
+            file: 'result.txt',
+            format: 'email:pass:link_cashier',
+        },
+        daftar: {
+            label: '✨ Akun CapCut Terdaftar',
+            file: 'akun_terdaftar.txt',
+            format: 'email|pass',
+        },
+        join: {
+            label: '👥 Akun Join Tim',
+            file: 'akun_join_tim.txt',
+            format: 'email|pass|status|tanggal|link',
+        },
+        gagal: {
+            label: '❌ Akun Gagal',
+            file: 'akun_gagal.txt',
+            format: 'email|pass | alasan',
+        },
+    };
+
+    function sendQueueHub(ctx) {
+        const gCount = countLinesWithAt(path.join(__dirname, QUEUE_DEFS.gsuite.file));
+        const cCount = countLinesWithAt(path.join(__dirname, QUEUE_DEFS.capcut.file));
+        const rCount = countLinesWithAt(path.join(__dirname, QUEUE_DEFS.reset.file));
+
+        return ctx.reply(
+            `📂 <b>KELOLA ANTREAN AKUN CAPCUT</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `Pilih daftar antrean yang ingin Anda kelola (Input, Lihat, Edit, Hapus, Export .txt):\n\n` +
+            `1️⃣ <b>Akun GSuite (<code>gsuite</code>):</b> <b>${gCount} akun</b>\n` +
+            `   <i>Untuk Team/Pro, Kaitkan, Reset+Lepas Google</i>\n` +
+            `2️⃣ <b>Akun CapCut (<code>akun_capcut.txt</code>):</b> <b>${cCount} akun</b>\n` +
+            `   <i>Format email|pass untuk Ubah Email & Login+Join</i>\n` +
+            `3️⃣ <b>Daftar Email Reset (<code>daftar_email_reset.txt</code>):</b> <b>${rCount} akun</b>\n` +
+            `   <i>Antrean khusus Reset Sandi CapCut</i>`,
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    [Markup.button.callback(`📂 Akun GSuite (${gCount})`, 'q_view_gsuite')],
+                    [Markup.button.callback(`🎬 Akun CapCut (${cCount})`, 'q_view_capcut')],
+                    [Markup.button.callback(`🔑 Daftar Email Reset (${rCount})`, 'q_view_reset')],
+                    [
+                        Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut'),
+                        Markup.button.callback('🏠 Menu Utama', 'back_menu')
+                    ],
+                ])
+            }
+        );
+    }
+
+    function sendQueueDetail(ctx, key) {
+        const def = QUEUE_DEFS[key];
+        if (!def) return;
+        const fp = path.join(__dirname, def.file);
+        const lines = fs.existsSync(fp)
+            ? fs.readFileSync(fp, 'utf8').split('\n').map(l => l.trim()).filter(l => l && l.includes('@'))
+            : [];
+
+        const preview = lines.length > 0
+            ? lines.slice(0, 15).map((l, i) => `${i + 1}. <code>${escapeHtml(l)}</code>`).join('\n') +
+              (lines.length > 15 ? `\n<i>...dan ${lines.length - 15} akun lainnya</i>` : '')
+            : '<i>(Daftar masih kosong)</i>';
+
+        return ctx.reply(
+            `${def.label} — <b>KELOLA DAFTAR</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `• <b>File:</b> <code>${escapeHtml(def.file)}</code>\n` +
+            `• <b>Format:</b> <code>${escapeHtml(def.format)}</code>\n` +
+            `• <b>Total:</b> <b>${lines.length} akun</b>\n` +
+            `• <i>${escapeHtml(def.desc)}</i>\n\n` +
+            `<b>Isi Daftar Saat Ini:</b>\n${preview}`,
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    [
+                        Markup.button.callback('➕ Tambah Akun', `q_add_${key}`),
+                        Markup.button.callback('✏️ Edit / Timpa', `q_edit_${key}`),
+                    ],
+                    [
+                        Markup.button.callback('➖ Hapus Baris', `q_del_${key}`),
+                        Markup.button.callback('📥 Export .txt', `q_dl_${key}`),
+                    ],
+                    [Markup.button.callback('🗑️ Kosongkan Semua', `q_clear_${key}`)],
+                    [
+                        Markup.button.callback('⬅️ Kelola Antrean', 'menu_kelola_antrean'),
+                        Markup.button.callback('🎬 Menu CapCut', 'open_menu_capcut')
+                    ],
+                ])
+            }
+        );
+    }
+
+    function sendResultHub(ctx) {
+        const counts = {};
+        for (const [k, d] of Object.entries(RESULT_DEFS)) {
+            counts[k] = k === 'cashier' || k === 'gagal'
+                ? countNonEmptyLines(path.join(__dirname, d.file))
+                : countLinesWithAt(path.join(__dirname, d.file));
+        }
+
+        return ctx.reply(
+            `📊 <b>KELOLA HASIL AKUN & EXPORT (.TXT)</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `Pilih kategori hasil untuk <b>Lihat Daftar</b>, <b>Export .txt</b>, atau <b>Bersihkan</b>:\n\n` +
+            `• 🔗 <b>Terkait:</b> <b>${counts.terkait}</b> <i>(gsuite|pass|emailkait)</i>\n` +
+            `• 🔓 <b>Lepas Google:</b> <b>${counts.lepas}</b> <i>(email|pass)</i>\n` +
+            `• 🔐 <b>Ter-Reset:</b> <b>${counts.reset}</b> <i>(email|pass)</i>\n` +
+            `• 🔄 <b>Terubah Email:</b> <b>${counts.ubah}</b> <i>(emailbaru|pass)</i>\n` +
+            `• 💳 <b>Cashier:</b> <b>${counts.cashier}</b> | ✨ <b>Terdaftar:</b> <b>${counts.daftar}</b>\n` +
+            `• 👥 <b>Join Tim:</b> <b>${counts.join}</b> | ❌ <b>Gagal:</b> <b>${counts.gagal}</b>`,
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    [
+                        Markup.button.callback(`🔗 Terkait (${counts.terkait})`, 'res_view_terkait'),
+                        Markup.button.callback(`🔓 Lepas Google (${counts.lepas})`, 'res_view_lepas'),
+                    ],
+                    [
+                        Markup.button.callback(`🔐 Ter-Reset (${counts.reset})`, 'res_view_reset'),
+                        Markup.button.callback(`🔄 Terubah Email (${counts.ubah})`, 'res_view_ubah'),
+                    ],
+                    [
+                        Markup.button.callback(`💳 Cashier (${counts.cashier})`, 'res_view_cashier'),
+                        Markup.button.callback(`✨ Terdaftar (${counts.daftar})`, 'res_view_daftar'),
+                    ],
+                    [
+                        Markup.button.callback(`👥 Join Tim (${counts.join})`, 'res_view_join'),
+                        Markup.button.callback(`❌ Gagal (${counts.gagal})`, 'res_view_gagal'),
+                    ],
+                    [
+                        Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut'),
+                        Markup.button.callback('🏠 Menu Utama', 'back_menu')
+                    ],
+                ])
+            }
+        );
+    }
+
+    bot.action('menu_kelola_antrean', async (ctx) => {
+        await ctx.answerCbQuery();
+        sendQueueHub(ctx);
+    });
+
+    bot.action('menu_kelola_hasil', async (ctx) => {
+        await ctx.answerCbQuery();
+        sendResultHub(ctx);
+    });
+
+    bot.action(/^q_(view|add|edit|del|dl|clear)_(gsuite|capcut|reset)$/, async (ctx) => {
+        await ctx.answerCbQuery();
+        const act = ctx.match[1];
+        const key = ctx.match[2];
+        const def = QUEUE_DEFS[key];
+        const fp = path.join(__dirname, def.file);
+
+        if (act === 'view') return sendQueueDetail(ctx, key);
+
+        if (act === 'add') {
+            userState[ctx.chat.id] = { step: `q_add_${key}` };
+            return ctx.reply(
+                `➕ <b>TAMBAH AKUN KE ${escapeHtml(def.label.toUpperCase())}</b>\n\n` +
+                `Kirim daftar akun (1 per baris) atau upload file <code>.txt</code> untuk <b>ditambahkan</b> ke daftar yang sudah ada.\n\n` +
+                `<b>Format:</b> <code>${escapeHtml(def.format)}</code>\n` +
+                `<b>Contoh:</b>\n<code>${escapeHtml(def.example)}</code>\n\n` +
+                `<i>Ketik /batal untuk batal.</i>`,
+                { parse_mode: 'HTML' }
+            );
+        }
+
+        if (act === 'edit') {
+            userState[ctx.chat.id] = { step: `q_edit_${key}` };
+            return ctx.reply(
+                `✏️ <b>EDIT / TIMPA DAFTAR ${escapeHtml(def.label.toUpperCase())}</b>\n\n` +
+                `Kirim daftar akun baru (teks atau file <code>.txt</code>) untuk <b>mengganti seluruh isi</b> file <code>${escapeHtml(def.file)}</code>.\n\n` +
+                `<b>Format:</b> <code>${escapeHtml(def.format)}</code>\n` +
+                `<b>Contoh:</b>\n<code>${escapeHtml(def.example)}</code>\n\n` +
+                `<i>Ketik /batal untuk batal.</i>`,
+                { parse_mode: 'HTML' }
+            );
+        }
+
+        if (act === 'del') {
+            const lines = fs.existsSync(fp)
+                ? fs.readFileSync(fp, 'utf8').split('\n').map(l => l.trim()).filter(l => l && l.includes('@'))
+                : [];
+            if (lines.length === 0) {
+                return ctx.reply(`ℹ️ Daftar <b>${escapeHtml(def.label)}</b> sudah kosong.`, { parse_mode: 'HTML' });
+            }
+            userState[ctx.chat.id] = { step: `q_del_${key}` };
+            return ctx.reply(
+                `➖ <b>HAPUS BARIS DARI ${escapeHtml(def.label.toUpperCase())}</b>\n\n` +
+                `Kirim <b>nomor urut baris</b> (misal <code>1</code> atau <code>1,3,5</code>) ATAU <b>email/kata kunci</b> yang ingin dihapus.\n\n` +
+                `<i>Ketik /batal untuk batal.</i>`,
+                { parse_mode: 'HTML' }
+            );
+        }
+
+        if (act === 'dl') {
+            if (fs.existsSync(fp) && fs.readFileSync(fp, 'utf8').trim()) {
+                const count = countLinesWithAt(fp);
+                return ctx.replyWithDocument(
+                    { source: fp, filename: def.exportName },
+                    { caption: `${def.label} (${count} akun | format: ${def.format})` }
+                );
+            }
+            return ctx.reply(`ℹ️ File <code>${escapeHtml(def.file)}</code> masih kosong.`, { parse_mode: 'HTML' });
+        }
+
+        if (act === 'clear') {
+            fs.writeFileSync(fp, '', 'utf8');
+            await ctx.reply(`🗑️ Daftar <b>${escapeHtml(def.label)}</b> berhasil dikosongkan!`, { parse_mode: 'HTML' });
+            return sendQueueDetail(ctx, key);
+        }
+    });
+
+    bot.action(/^res_(view|dl|clear)_(terkait|lepas|reset|ubah|cashier|daftar|join|gagal)$/, async (ctx) => {
+        await ctx.answerCbQuery();
+        const act = ctx.match[1];
+        const key = ctx.match[2];
+        const def = RESULT_DEFS[key];
+        const fp = path.join(__dirname, def.file);
+
+        if (act === 'view') {
+            const raw = fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8').trim() : '';
+            const lines = raw ? raw.split('\n').map(l => l.trim()).filter(Boolean) : [];
+            const preview = lines.length > 0
+                ? lines.slice(-10).map((l, i) => `${Math.max(1, lines.length - 9) + i}. <code>${escapeHtml(l.slice(0, 85))}</code>`).join('\n')
+                : '<i>(Belum ada data hasil)</i>';
+
+            return ctx.reply(
+                `${def.label}\n` +
+                `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+                `• <b>File:</b> <code>${escapeHtml(def.file)}</code>\n` +
+                `• <b>Format:</b> <code>${escapeHtml(def.format)}</code>\n` +
+                `• <b>Total:</b> <b>${lines.length} baris</b>\n\n` +
+                `<b>10 Data Terakhir:</b>\n${preview}`,
+                {
+                    parse_mode: 'HTML',
+                    ...Markup.inlineKeyboard([
+                        [
+                            Markup.button.callback(`📥 Export ${def.file}`, `res_dl_${key}`),
+                            Markup.button.callback('🗑️ Bersihkan', `res_clear_${key}`),
+                        ],
+                        [
+                            Markup.button.callback('⬅️ Kelola Hasil', 'menu_kelola_hasil'),
+                            Markup.button.callback('🎬 Menu CapCut', 'open_menu_capcut')
+                        ],
+                    ])
+                }
+            );
+        }
+
+        if (act === 'dl') {
+            if (fs.existsSync(fp) && fs.readFileSync(fp, 'utf8').trim()) {
+                const count = countNonEmptyLines(fp);
+                return ctx.replyWithDocument(
+                    { source: fp, filename: def.file },
+                    { caption: `${def.label} (${count} baris | format: ${def.format})` }
+                );
+            }
+            return ctx.reply(`ℹ️ File <code>${escapeHtml(def.file)}</code> masih kosong.`, { parse_mode: 'HTML' });
+        }
+
+        if (act === 'clear') {
+            fs.writeFileSync(fp, '', 'utf8');
+            await ctx.reply(`🗑️ Hasil <b>${escapeHtml(def.label)}</b> (<code>${escapeHtml(def.file)}</code>) berhasil dibersihkan!`, { parse_mode: 'HTML' });
+            return sendResultHub(ctx);
+        }
+    });
+
     // ── ACTION: Menu Daftar Akun CapCut ──
     bot.action('menu_daftar_capcut', async (ctx) => {
         await ctx.answerCbQuery();
@@ -3206,13 +3526,62 @@ function mulaiBot() {
         const rawLines = text.split('\n').map(l => l.trim()).filter(Boolean);
         const validAccounts = rawLines.filter(l => l.includes('@'));
 
+        // Handler dinamis untuk Kelola Antrean (Tambah / Edit / Hapus: gsuite, capcut, reset)
+        if (state && state.step && /^q_(add|edit|del)_(gsuite|capcut|reset)$/.test(state.step)) {
+            const m = state.step.match(/^q_(add|edit|del)_(gsuite|capcut|reset)$/);
+            const act = m[1];
+            const key = m[2];
+            const def = QUEUE_DEFS[key];
+            const fp = path.join(__dirname, def.file);
+            delete userState[ctx.chat.id];
+
+            if (act === 'add' || act === 'edit') {
+                if (validAccounts.length === 0) {
+                    return ctx.reply('⚠️ Tidak ada akun valid (harus mengandung @). Silakan coba lagi.');
+                }
+                if (act === 'edit') {
+                    fs.writeFileSync(fp, validAccounts.join('\n') + '\n', 'utf8');
+                    await ctx.reply(`✅ <b>Daftar ${escapeHtml(def.label)} berhasil diperbarui (${validAccounts.length} akun)!</b>`, { parse_mode: 'HTML' });
+                } else {
+                    const existing = fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8').split('\n').map(l => l.trim()).filter(Boolean) : [];
+                    const merged = [...existing, ...validAccounts];
+                    fs.writeFileSync(fp, merged.join('\n') + '\n', 'utf8');
+                    await ctx.reply(`✅ <b>${validAccounts.length} akun ditambahkan ke ${escapeHtml(def.label)} (Total: ${merged.length})!</b>`, { parse_mode: 'HTML' });
+                }
+                return sendQueueDetail(ctx, key);
+            }
+
+            if (act === 'del') {
+                const lines = fs.existsSync(fp)
+                    ? fs.readFileSync(fp, 'utf8').split('\n').map(l => l.trim()).filter(l => l && l.includes('@'))
+                    : [];
+                const tokens = text.split(/[,\s]+/).map(t => t.trim()).filter(Boolean);
+                const idxToRemove = new Set();
+                const kwToRemove = [];
+                for (const tok of tokens) {
+                    if (/^\d+$/.test(tok)) idxToRemove.add(parseInt(tok, 10) - 1);
+                    else kwToRemove.push(tok.toLowerCase());
+                }
+                const remaining = lines.filter((line, idx) => {
+                    if (idxToRemove.has(idx)) return false;
+                    const lower = line.toLowerCase();
+                    if (kwToRemove.some(kw => lower.includes(kw))) return false;
+                    return true;
+                });
+                const removedCount = lines.length - remaining.length;
+                fs.writeFileSync(fp, remaining.length ? remaining.join('\n') + '\n' : '', 'utf8');
+                await ctx.reply(`🗑️ <b>${removedCount} akun dihapus dari ${escapeHtml(def.label)}</b> (Sisa: ${remaining.length} akun).`, { parse_mode: 'HTML' });
+                return sendQueueDetail(ctx, key);
+            }
+        }
+
         // Handler untuk input manual Ubah Email CapCut (email|pass)
         if (state && state.step === 'waiting_change_email_accounts') {
             delete userState[ctx.chat.id];
             if (validAccounts.length === 0) {
                 return ctx.reply('⚠️ Tidak ada akun valid (harus format email|password). Silakan coba lagi atau ketik /batal.');
             }
-            const queuePath = path.join(__dirname, 'akun_ubah_email_queue.txt');
+            const queuePath = path.join(__dirname, 'akun_capcut.txt');
             fs.writeFileSync(queuePath, validAccounts.join('\n') + '\n', 'utf8');
             const curDom = process.env.tmail_domain || 'arapmium.web.id';
             return ctx.reply(
@@ -3237,8 +3606,8 @@ function mulaiBot() {
             if (validAccounts.length === 0) {
                 return ctx.reply('⚠️ Tidak ada email yang valid (harus mengandung email @). Silakan coba lagi atau ketik /batal.');
             }
-            const gsuitePath = path.join(__dirname, 'gsuite');
-            fs.writeFileSync(gsuitePath, validAccounts.join('\n') + '\n', 'utf8');
+            const resetQueuePath = path.join(__dirname, 'daftar_email_reset.txt');
+            fs.writeFileSync(resetQueuePath, validAccounts.join('\n') + '\n', 'utf8');
             const newPassEnv = process.env.new_password || 'masuk123';
             return ctx.reply(
                 `✅ <b>${validAccounts.length} email target reset berhasil dimuat ke antrean!</b>\n\n` +
@@ -3401,9 +3770,28 @@ function mulaiBot() {
             }
 
             const state = userState[ctx.chat.id];
+            if (state && state.step && /^q_(add|edit)_(gsuite|capcut|reset)$/.test(state.step)) {
+                const m = state.step.match(/^q_(add|edit)_(gsuite|capcut|reset)$/);
+                const act = m[1];
+                const key = m[2];
+                const def = QUEUE_DEFS[key];
+                const fp = path.join(__dirname, def.file);
+                delete userState[ctx.chat.id];
+                if (act === 'edit') {
+                    fs.writeFileSync(fp, validAccounts.join('\n') + '\n', 'utf8');
+                    await ctx.reply(`✅ <b>File diterima! Daftar ${escapeHtml(def.label)} diganti (${validAccounts.length} akun).</b>`, { parse_mode: 'HTML' });
+                } else {
+                    const existing = fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8').split('\n').map(l => l.trim()).filter(Boolean) : [];
+                    const merged = [...existing, ...validAccounts];
+                    fs.writeFileSync(fp, merged.join('\n') + '\n', 'utf8');
+                    await ctx.reply(`✅ <b>File diterima! ${validAccounts.length} akun ditambahkan ke ${escapeHtml(def.label)} (Total: ${merged.length}).</b>`, { parse_mode: 'HTML' });
+                }
+                return sendQueueDetail(ctx, key);
+            }
+
             if (state && state.step === 'waiting_change_email_accounts') {
                 delete userState[ctx.chat.id];
-                const queuePath = path.join(__dirname, 'akun_ubah_email_queue.txt');
+                const queuePath = path.join(__dirname, 'akun_capcut.txt');
                 fs.writeFileSync(queuePath, validAccounts.join('\n') + '\n', 'utf8');
                 const curDom = process.env.tmail_domain || 'arapmium.web.id';
                 return ctx.reply(
@@ -3424,8 +3812,8 @@ function mulaiBot() {
 
             if (state && state.step === 'waiting_reset_emails') {
                 delete userState[ctx.chat.id];
-                const gsuitePath = path.join(__dirname, 'gsuite');
-                fs.writeFileSync(gsuitePath, validAccounts.join('\n') + '\n', 'utf8');
+                const resetQueuePath = path.join(__dirname, 'daftar_email_reset.txt');
+                fs.writeFileSync(resetQueuePath, validAccounts.join('\n') + '\n', 'utf8');
                 const newPassEnv = process.env.new_password || 'masuk123';
                 return ctx.reply(
                     `✅ <b>File ${escapeHtml(doc.file_name || 'dokumen')} diterima (${validAccounts.length} email)!</b>\n\n` +

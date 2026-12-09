@@ -40,6 +40,8 @@ const AKUN_RESET_FILE       = path.join(__dirname, 'akun_reset_password.txt');
 const AKUN_LEPAS_GOOGLE_FILE = path.join(__dirname, 'akun_lepas_google.txt');
 const AKUN_UBAH_EMAIL_FILE   = path.join(__dirname, 'akun_ubah_email.txt');
 const CHANGE_EMAIL_QUEUE_FILE = path.join(__dirname, 'akun_ubah_email_queue.txt');
+const AKUN_CAPCUT_FILE        = path.join(__dirname, 'akun_capcut.txt');
+const DAFTAR_EMAIL_RESET_FILE = path.join(__dirname, 'daftar_email_reset.txt');
 const AKUN_TERDAFTAR_FILE   = path.join(__dirname, 'akun_terdaftar.txt');
 const AKUN_JOIN_TIM_FILE    = path.join(__dirname, 'akun_join_tim.txt');
 const JOIN_ACCOUNTS_FILE    = (process.env.join_accounts_file || process.env.JOIN_ACCOUNTS_FILE || path.join(__dirname, 'akun_login_join.txt')).trim();
@@ -62,6 +64,12 @@ if (!fs.existsSync(AKUN_LEPAS_GOOGLE_FILE)) {
 }
 if (!fs.existsSync(AKUN_UBAH_EMAIL_FILE)) {
   fs.writeFileSync(AKUN_UBAH_EMAIL_FILE, '', 'utf8');
+}
+if (!fs.existsSync(AKUN_CAPCUT_FILE)) {
+  fs.writeFileSync(AKUN_CAPCUT_FILE, '', 'utf8');
+}
+if (!fs.existsSync(DAFTAR_EMAIL_RESET_FILE)) {
+  fs.writeFileSync(DAFTAR_EMAIL_RESET_FILE, '', 'utf8');
 }
 if (!fs.existsSync(AKUN_TERDAFTAR_FILE)) {
   fs.writeFileSync(AKUN_TERDAFTAR_FILE, '', 'utf8');
@@ -4984,12 +4992,20 @@ async function processAccount(email, password, rawLine) {
 
       await resetCapCutPassword(page, targetEmail, NEW_PASSWORD, TMAIL_API_URL);
 
-      // Catat ke file akun_reset_password.txt
-      const recordLine = `${email}:${NEW_PASSWORD}:${targetEmail}:${new Date().toLocaleString('id-ID')}`;
+      // Catat ke file akun_reset_password.txt (format bersih: email|pass)
+      const recordLine = `${targetEmail}|${NEW_PASSWORD}`;
       fs.appendFileSync(AKUN_RESET_FILE, recordLine + '\n', 'utf8');
 
-      // Hapus dari antrean gsuite jika akun ini ada di file gsuite
+      // Hapus dari antrean gsuite & daftar_email_reset.txt jika ada
       moveAccountToDone(email, rawLine);
+      try {
+        if (fs.existsSync(DAFTAR_EMAIL_RESET_FILE)) {
+          const rem = fs.readFileSync(DAFTAR_EMAIL_RESET_FILE, 'utf8')
+            .split('\n')
+            .filter(l => l.trim() && !l.toLowerCase().includes(email.toLowerCase()) && !l.toLowerCase().includes(targetEmail.toLowerCase()));
+          fs.writeFileSync(DAFTAR_EMAIL_RESET_FILE, rem.length ? rem.join('\n') + '\n' : '', 'utf8');
+        }
+      } catch (_) {}
 
       // Kirim marker khusus ke Telegram
       console.log(`###TELE_RESET_SUCCESS###${email}###${NEW_PASSWORD}###${targetEmail}###`);
@@ -5021,7 +5037,7 @@ async function processAccount(email, password, rawLine) {
       const unlinkRes = await unlinkGoogleFromAccount(page, targetEmail, targetPass, TMAIL_API_URL, TMAIL_API_KEY);
 
       const cleanPair = `${targetEmail}|${targetPass}`;
-      fs.appendFileSync(AKUN_LEPAS_GOOGLE_FILE, `${cleanPair}|gsuite:${email}|unlinked:${unlinkRes.unlinked ? 'YA' : 'CEK'}\n`, 'utf8');
+      fs.appendFileSync(AKUN_LEPAS_GOOGLE_FILE, `${cleanPair}\n`, 'utf8');
       moveAccountToDone(email, rawLine);
 
       console.log(`###TELE_FULL_BIND_SUCCESS###${email}###${targetEmail}###${targetPass}###SUDAH_ADA###${unlinkRes.unlinked ? 'TERLEPAS' : 'GAGAL_UNLINK'}###`);
@@ -5057,18 +5073,20 @@ async function processAccount(email, password, rawLine) {
 
       const changedEmail = await changeEmailOnAccount(page, oldEmail, newEmail, TMAIL_API_URL, TMAIL_API_KEY);
 
-      const recordLine = `${changedEmail}|${targetPass}|old:${oldEmail}|${new Date().toLocaleString('id-ID')}`;
+      const recordLine = `${changedEmail}|${targetPass}`;
       fs.appendFileSync(AKUN_UBAH_EMAIL_FILE, recordLine + '\n', 'utf8');
       moveAccountToDone(email, rawLine);
-      // Hapus juga dari antrean khusus ubah email jika ada
-      try {
-        if (fs.existsSync(CHANGE_EMAIL_QUEUE_FILE)) {
-          const rem = fs.readFileSync(CHANGE_EMAIL_QUEUE_FILE, 'utf8')
-            .split('\n')
-            .filter(l => l.trim() && !l.toLowerCase().includes(oldEmail.toLowerCase()));
-          fs.writeFileSync(CHANGE_EMAIL_QUEUE_FILE, rem.length ? rem.join('\n') + '\n' : '', 'utf8');
-        }
-      } catch (_) {}
+      // Hapus juga dari antrean akun_capcut.txt & akun_ubah_email_queue.txt jika ada
+      for (const qFile of [AKUN_CAPCUT_FILE, CHANGE_EMAIL_QUEUE_FILE]) {
+        try {
+          if (fs.existsSync(qFile)) {
+            const rem = fs.readFileSync(qFile, 'utf8')
+              .split('\n')
+              .filter(l => l.trim() && !l.toLowerCase().includes(oldEmail.toLowerCase()));
+            fs.writeFileSync(qFile, rem.length ? rem.join('\n') + '\n' : '', 'utf8');
+          }
+        } catch (_) {}
+      }
 
       console.log(`###TELE_CHANGE_EMAIL_SUCCESS###${oldEmail}###${changedEmail}###${targetPass}###`);
       await wait(2000);
@@ -5191,9 +5209,9 @@ async function processAccount(email, password, rawLine) {
         }
       }
 
-      // Catat ke file akun_terkait.txt (hanya jika tidak tersensor)
+      // Catat ke file akun_terkait.txt (format bersih: emailgsuite|passgsuite|emailterkait)
       if (!boundEmail.includes('*')) {
-        const recordLine = `${email}:${password}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
+        const recordLine = `${email}|${password}|${boundEmail}`;
         fs.appendFileSync(AKUN_TERKAIT_FILE, recordLine + '\n', 'utf8');
       }
 
@@ -5209,7 +5227,7 @@ async function processAccount(email, password, rawLine) {
         await resetCapCutPassword(page, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
         finalPassword = NEW_PASSWORD;
 
-        const resetRecord = `${email}:${NEW_PASSWORD}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
+        const resetRecord = `${boundEmail}|${NEW_PASSWORD}`;
         fs.appendFileSync(AKUN_RESET_FILE, resetRecord + '\n', 'utf8');
       }
 
@@ -5225,10 +5243,10 @@ async function processAccount(email, password, rawLine) {
         );
         googleUnlinked = !!unlinkRes.unlinked;
 
-        // Simpan ke akun_lepas_google.txt dengan format bersih email|password (dan info asal GSuite)
+        // Simpan ke akun_lepas_google.txt dengan format bersih email|pass
         const cleanPass = doReset ? NEW_PASSWORD : password;
         const cleanPair = `${boundEmail}|${cleanPass}`;
-        fs.appendFileSync(AKUN_LEPAS_GOOGLE_FILE, `${cleanPair}|gsuite:${email}|unlinked:${googleUnlinked ? 'YA' : 'CEK'}\n`, 'utf8');
+        fs.appendFileSync(AKUN_LEPAS_GOOGLE_FILE, `${cleanPair}\n`, 'utf8');
         log('RECORD', `Tersimpan di akun_lepas_google.txt: ${cleanPair}`);
       }
 
@@ -5280,7 +5298,7 @@ async function processAccount(email, password, rawLine) {
     appendResult(resultLine);
 
     if (boundEmail) {
-      const recordLine = `${email}:${password}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
+      const recordLine = `${email}|${password}|${boundEmail}`;
       fs.appendFileSync(AKUN_TERKAIT_FILE, recordLine + '\n', 'utf8');
     }
 
@@ -5503,10 +5521,12 @@ async function main() {
     ? [...rawAccounts]
     : rawAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
 
-  // Jika mode change_email, prioritaskan antrean khusus (akun_ubah_email_queue.txt), lalu fallback ke riwayat akun
+  // Jika mode change_email, prioritaskan akun_capcut.txt -> akun_ubah_email_queue.txt -> riwayat akun
   if (PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') {
-    const srcOrder = [CHANGE_EMAIL_QUEUE_FILE, AKUN_LEPAS_GOOGLE_FILE, AKUN_RESET_FILE, AKUN_TERDAFTAR_FILE, AKUN_TERKAIT_FILE];
-    if (fs.existsSync(CHANGE_EMAIL_QUEUE_FILE) && fs.readFileSync(CHANGE_EMAIL_QUEUE_FILE, 'utf8').trim() !== '') {
+    const srcOrder = [AKUN_CAPCUT_FILE, CHANGE_EMAIL_QUEUE_FILE, AKUN_LEPAS_GOOGLE_FILE, AKUN_RESET_FILE, AKUN_TERDAFTAR_FILE, AKUN_TERKAIT_FILE];
+    const hasDedicatedQueue = (fs.existsSync(AKUN_CAPCUT_FILE) && fs.readFileSync(AKUN_CAPCUT_FILE, 'utf8').trim() !== '') ||
+      (fs.existsSync(CHANGE_EMAIL_QUEUE_FILE) && fs.readFileSync(CHANGE_EMAIL_QUEUE_FILE, 'utf8').trim() !== '');
+    if (hasDedicatedQueue) {
       accounts = [];
     }
     if (accounts.length === 0) {
@@ -5531,6 +5551,24 @@ async function main() {
     }
   }
 
+  // Jika mode reset_password, prioritaskan daftar_email_reset.txt jika terisi
+  if ((PLAN_MODE === 'reset_password' || PLAN_MODE === 'reset') && fs.existsSync(DAFTAR_EMAIL_RESET_FILE) && fs.readFileSync(DAFTAR_EMAIL_RESET_FILE, 'utf8').trim() !== '') {
+    const resetQueue = fs.readFileSync(DAFTAR_EMAIL_RESET_FILE, 'utf8')
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l && l.includes('@'))
+      .map(line => {
+        const parts = line.split(/[:|]/);
+        return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : PASSWORD_GOOGLE, raw: line };
+      });
+    const pendingResetQ = resetQueue.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
+    if (pendingResetQ.length > 0) {
+      rawAccounts = resetQueue;
+      accounts = pendingResetQ;
+      log('INFO', `Menggunakan daftar_email_reset.txt (${accounts.length} akun siap di-reset)`);
+    }
+  }
+
   // Jika mode reset_password atau unlink_only dan antrean gsuite kosong/selesai semua, otomatis baca dari akun_reset_password.txt / akun_terkait.txt
   if ((PLAN_MODE === 'reset_password' || PLAN_MODE === 'reset' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') && accounts.length === 0) {
     const sourceFallbackFile = ((PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') && fs.existsSync(AKUN_RESET_FILE) && fs.readFileSync(AKUN_RESET_FILE, 'utf8').trim() !== '')
@@ -5542,7 +5580,7 @@ async function main() {
         .map(l => l.trim())
         .filter(l => l && l.includes('@'))
         .map(line => {
-          const parts = line.split(':');
+          const parts = line.split(/[:|]/);
           return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : PASSWORD_GOOGLE, raw: line };
         });
       const pendingFallback = fallbackAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
