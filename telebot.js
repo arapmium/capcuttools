@@ -566,6 +566,7 @@ function mulaiBot() {
                 });
             }
             const sources = [
+                path.join(__dirname, 'akun_ubah_email_queue.txt'),
                 path.join(__dirname, 'gsuite'),
                 path.join(__dirname, 'akun_lepas_google.txt'),
                 path.join(__dirname, 'akun_reset_password.txt'),
@@ -1809,7 +1810,7 @@ function mulaiBot() {
                 [Markup.button.callback('🔗🔑 Kaitkan Email + Logout + Reset Sandi', 'plan_bind_reset')],
                 [Markup.button.callback('🔗 Kaitkan Email Saja', 'plan_bind')],
                 [Markup.button.callback('🔓 Putuskan Google Saja (Akun Terkait)', 'plan_unlink_only')],
-                [Markup.button.callback('🔄 Ubah Email CapCut (Ganti ke Domain Baru)', 'plan_change_email')],
+                [Markup.button.callback('🔄 Ubah Email CapCut (email|pass ➔ Domain Baru)', 'menu_change_email')],
                 [Markup.button.callback('🌐 Ganti Domain Email (arapmium / aicgpt / arapgege)', 'menu_tmail_domain')],
                 [
                     Markup.button.callback('🔓 Lihat Lepas Google', 'view_lepas_google'),
@@ -1908,6 +1909,52 @@ function mulaiBot() {
     bot.action('plan_unlink_only', async (ctx) => {
         await ctx.answerCbQuery();
         askOrRunPlan(ctx, 'unlink_only');
+    });
+
+    // ── ACTION: Submenu Ubah Email CapCut ──
+    bot.action('menu_change_email', async (ctx) => {
+        await ctx.answerCbQuery();
+        const curDom = process.env.tmail_domain || 'arapmium.web.id';
+        const curDomText = curDom === 'random' ? 'Acak (arapmium.web.id / aicgpt.my.id / arapgege.app)' : `@${curDom}`;
+        const queueCount = countLinesWithAt(path.join(__dirname, 'akun_ubah_email_queue.txt'));
+        const doneCount = countLinesWithAt(path.join(__dirname, 'akun_ubah_email.txt'));
+
+        await ctx.reply(
+            `🔄 <b>PUSAT UBAH EMAIL CAPCUT</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `Login pakai akun <code>email|pass</code> (misal <code>victorwibowo824@arapmium.web.id|masuk123</code>), verifikasi OTP email lama, lalu otomatis ganti ke email baru + verifikasi OTP baru.\n\n` +
+            `• 🌐 <b>Domain Tujuan:</b> <code>${escapeHtml(curDomText)}</code>\n` +
+            `• 📂 <b>Antrean Manual Ubah Email:</b> <b>${queueCount} akun</b>\n` +
+            `• ✅ <b>Sudah Diubah:</b> <b>${doneCount} akun</b>\n\n` +
+            `Pilih metode di bawah:`,
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    [Markup.button.callback('📝 Input Manual Akun (email|pass)', 'change_email_input_manual')],
+                    [Markup.button.callback('🚀 Jalankan dari Antrean / Riwayat', 'plan_change_email')],
+                    [Markup.button.callback('🌐 Pilih Domain Tujuan', 'menu_tmail_domain')],
+                    [Markup.button.callback('📥 Download akun_ubah_email.txt', 'download_ubah_email')],
+                    [
+                        Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut'),
+                        Markup.button.callback('🏠 Menu Utama', 'back_menu')
+                    ],
+                ])
+            }
+        );
+    });
+
+    bot.action('change_email_input_manual', async (ctx) => {
+        await ctx.answerCbQuery();
+        userState[ctx.chat.id] = { step: 'waiting_change_email_accounts' };
+        await ctx.reply(
+            `📝 <b>Input Manual Akun Ubah Email CapCut</b>\n\n` +
+            `Kirimkan daftar akun dengan format <code>email|password</code> ke chat ini (1 akun per baris) atau upload file <code>.txt</code>.\n\n` +
+            `<b>Contoh:</b>\n` +
+            `<code>victorwibowo824@arapmium.web.id|masuk123</code>\n` +
+            `<code>akunlain123@arapmium.web.id|masuk123</code>\n\n` +
+            `<i>Ketik /batal untuk membatalkan.</i>`,
+            { parse_mode: 'HTML' }
+        );
     });
 
     // ── ACTION: Pilih Ubah Email CapCut ──
@@ -3159,6 +3206,31 @@ function mulaiBot() {
         const rawLines = text.split('\n').map(l => l.trim()).filter(Boolean);
         const validAccounts = rawLines.filter(l => l.includes('@'));
 
+        // Handler untuk input manual Ubah Email CapCut (email|pass)
+        if (state && state.step === 'waiting_change_email_accounts') {
+            delete userState[ctx.chat.id];
+            if (validAccounts.length === 0) {
+                return ctx.reply('⚠️ Tidak ada akun valid (harus format email|password). Silakan coba lagi atau ketik /batal.');
+            }
+            const queuePath = path.join(__dirname, 'akun_ubah_email_queue.txt');
+            fs.writeFileSync(queuePath, validAccounts.join('\n') + '\n', 'utf8');
+            const curDom = process.env.tmail_domain || 'arapmium.web.id';
+            return ctx.reply(
+                `✅ <b>${validAccounts.length} akun siap Ubah Email dimuat!</b>\n\n` +
+                `• <b>Contoh:</b> <code>${escapeHtml(validAccounts[0])}</code>\n` +
+                `• <b>Domain Tujuan:</b> <code>${escapeHtml(curDom === 'random' ? 'Acak (3 Domain)' : '@' + curDom)}</code>\n\n` +
+                `Siap menjalankan Ubah Email (verifikasi OTP lama ➔ email baru + OTP baru)?`,
+                {
+                    parse_mode: 'HTML',
+                    ...Markup.inlineKeyboard([
+                        [Markup.button.callback(`🚀 Mulai Ubah Email Sekarang (${validAccounts.length} Akun)`, `run_change_email_${validAccounts.length}`)],
+                        [Markup.button.callback('🌐 Ganti Domain Tujuan', 'menu_tmail_domain')],
+                        [Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut')],
+                    ])
+                }
+            );
+        }
+
         // Handler untuk input manual Reset Password
         if (state && state.step === 'waiting_reset_emails') {
             delete userState[ctx.chat.id];
@@ -3329,6 +3401,27 @@ function mulaiBot() {
             }
 
             const state = userState[ctx.chat.id];
+            if (state && state.step === 'waiting_change_email_accounts') {
+                delete userState[ctx.chat.id];
+                const queuePath = path.join(__dirname, 'akun_ubah_email_queue.txt');
+                fs.writeFileSync(queuePath, validAccounts.join('\n') + '\n', 'utf8');
+                const curDom = process.env.tmail_domain || 'arapmium.web.id';
+                return ctx.reply(
+                    `✅ <b>File ${escapeHtml(doc.file_name || 'dokumen')} diterima (${validAccounts.length} akun)!</b>\n\n` +
+                    `• <b>Contoh:</b> <code>${escapeHtml(validAccounts[0])}</code>\n` +
+                    `• <b>Domain Tujuan:</b> <code>${escapeHtml(curDom === 'random' ? 'Acak (3 Domain)' : '@' + curDom)}</code>\n\n` +
+                    `Siap menjalankan Ubah Email otomatis?`,
+                    {
+                        parse_mode: 'HTML',
+                        ...Markup.inlineKeyboard([
+                            [Markup.button.callback(`🚀 Mulai Ubah Email Sekarang (${validAccounts.length} Akun)`, `run_change_email_${validAccounts.length}`)],
+                            [Markup.button.callback('🌐 Ganti Domain Tujuan', 'menu_tmail_domain')],
+                            [Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut')],
+                        ])
+                    }
+                );
+            }
+
             if (state && state.step === 'waiting_reset_emails') {
                 delete userState[ctx.chat.id];
                 const gsuitePath = path.join(__dirname, 'gsuite');

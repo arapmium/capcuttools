@@ -129,6 +129,42 @@ async function generateRandomEmail(domain = 'arapmium.web.id', apiUrl = 'https:/
 }
 
 /**
+ * Snapshot semua kode OTP yang SUDAH ADA di inbox ArapMium Hub SEBELUM tombol kirim kode diklik,
+ * agar saat Ubah Email / Unlink Google tidak pernah mengambil OTP lama dari sesi sebelumnya!
+ */
+async function captureTMailOtpBaseline(email, apiUrl = 'https://arapmium.web.id', apiKey = '') {
+  const existing = new Set();
+  if (!email || !email.includes('@')) return existing;
+  const cleanBase = apiUrl.replace(/\/+$/, '');
+  const username = email.split('@')[0];
+  const emailDomain = (email.split('@')[1] || '').toLowerCase();
+  const endpoints = [`${cleanBase}/email/${encodeURIComponent(email)}?json=true`];
+  if (emailDomain === 'arapmium.web.id') {
+    endpoints.push(`${cleanBase}/email/${encodeURIComponent(username)}?json=true`);
+  }
+
+  for (const ep of endpoints) {
+    try {
+      const res = await fetch(ep, {
+        headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const list = (data && Array.isArray(data.emails)) ? data.emails : (Array.isArray(data) ? data : []);
+      for (const msg of list) {
+        const sOtp = extractOtpFromText(msg.subject || '');
+        if (sOtp) existing.add(sOtp);
+        const cOtp = extractOtpFromText(msg.content || msg.html || msg.body || msg.text || '');
+        if (cOtp) existing.add(cOtp);
+      }
+      if (list.length > 0) break;
+    } catch (_) {}
+  }
+  return existing;
+}
+
+/**
  * Mengambil kode OTP dari TMail / ArapMium Hub dengan polling berkala
  * Mendukung ArapMium Hub (TANPA API KEY) maupun TMail API standar
  * @param {string} email - Alamat email lengkap (misal alex123@arapmium.web.id)
@@ -136,12 +172,17 @@ async function generateRandomEmail(domain = 'arapmium.web.id', apiUrl = 'https:/
  * @param {string} apiKey - API Key TMail (opsional jika pakai ArapMium Hub)
  * @param {number} maxWaitSec - Maksimal waktu tunggu dalam detik
  * @param {Function} logFn - Logger function
+ * @param {Object} options - { excludeOtps: Set<string>|string[], afterTimestamp: number }
  * @returns {Promise<string|null>} 6 digit OTP atau null jika timeout
  */
-async function fetchTMailOtp(email, apiUrl = 'https://arapmium.web.id', apiKey = '', maxWaitSec = 75, logFn = console.log) {
+async function fetchTMailOtp(email, apiUrl = 'https://arapmium.web.id', apiKey = '', maxWaitSec = 75, logFn = console.log, options = {}) {
   const cleanBase = apiUrl.replace(/\/+$/, '');
   const username = email.split('@')[0];
   const startTime = Date.now();
+  const excludeSet = new Set(
+    options && options.excludeOtps ? Array.from(options.excludeOtps).map(x => String(x).trim()) : []
+  );
+  const afterTs = (options && options.afterTimestamp) ? Number(options.afterTimestamp) : 0;
 
   // Daftar endpoint (ArapMium Hub & TMail Standar)
   const emailDomain = (email.split('@')[1] || '').toLowerCase();
@@ -192,18 +233,25 @@ async function fetchTMailOtp(email, apiUrl = 'https://arapmium.web.id', apiKey =
 
           if (messagesList.length > 0) {
             for (const msg of messagesList) {
+              if (afterTs && msg.time) {
+                const msgTs = new Date(msg.time).getTime();
+                if (!Number.isNaN(msgTs) && msgTs < afterTs - 15000) {
+                  continue;
+                }
+              }
+
               const subj = msg.subject || '';
               const content = msg.content || msg.html || msg.body || msg.text || '';
 
               const otpFromSubj = extractOtpFromText(subj);
-              if (otpFromSubj) {
-                if (logFn) logFn('OTP', `OTP ditemukan dari subject: ${otpFromSubj}`);
+              if (otpFromSubj && !excludeSet.has(otpFromSubj)) {
+                if (logFn) logFn('OTP', `OTP baru ditemukan dari subject: ${otpFromSubj}`);
                 return otpFromSubj;
               }
 
               const otpFromContent = extractOtpFromText(content);
-              if (otpFromContent) {
-                if (logFn) logFn('OTP', `OTP ditemukan dari pesan: ${otpFromContent}`);
+              if (otpFromContent && !excludeSet.has(otpFromContent)) {
+                if (logFn) logFn('OTP', `OTP baru ditemukan dari pesan: ${otpFromContent}`);
                 return otpFromContent;
               }
             }
@@ -295,6 +343,7 @@ module.exports = {
   AVAILABLE_DOMAINS,
   resolveTargetDomain,
   isSupportedTMailDomain,
+  captureTMailOtpBaseline,
   generateRandomEmail,
   extractOtpFromText,
   fetchTMailOtp,

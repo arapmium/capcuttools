@@ -29,7 +29,7 @@ const TMAIL_API_KEY   = (process.env.tmail_api_key || process.env.TMAIL_API_KEY 
 const NEW_PASSWORD    = (process.env.new_password || process.env.NEW_PASSWORD || process.env.password_capcut || 'masuk123').trim();
 const DAFTAR_PASSWORD = (process.env.daftar_password || process.env.DAFTAR_PASSWORD || process.env.password_capcut || 'masuk123').trim();
 
-const { generateRandomEmail, fetchTMailOtp, fetchTMailResetLink, isSupportedTMailDomain } = require('./tmail');
+const { generateRandomEmail, fetchTMailOtp, fetchTMailResetLink, isSupportedTMailDomain, captureTMailOtpBaseline } = require('./tmail');
 
 const GSUITE_FILE           = path.join(__dirname, 'gsuite');
 const RESULT_FILE           = path.join(__dirname, 'result.txt');
@@ -39,6 +39,7 @@ const AKUN_TERKAIT_FILE     = path.join(__dirname, 'akun_terkait.txt');
 const AKUN_RESET_FILE       = path.join(__dirname, 'akun_reset_password.txt');
 const AKUN_LEPAS_GOOGLE_FILE = path.join(__dirname, 'akun_lepas_google.txt');
 const AKUN_UBAH_EMAIL_FILE   = path.join(__dirname, 'akun_ubah_email.txt');
+const CHANGE_EMAIL_QUEUE_FILE = path.join(__dirname, 'akun_ubah_email_queue.txt');
 const AKUN_TERDAFTAR_FILE   = path.join(__dirname, 'akun_terdaftar.txt');
 const AKUN_JOIN_TIM_FILE    = path.join(__dirname, 'akun_join_tim.txt');
 const JOIN_ACCOUNTS_FILE    = (process.env.join_accounts_file || process.env.JOIN_ACCOUNTS_FILE || path.join(__dirname, 'akun_login_join.txt')).trim();
@@ -3352,6 +3353,13 @@ async function changeEmailOnAccount(page, oldEmail, newEmail, tmailApiUrl, tmail
   }
   await wait(2500);
 
+  // Snapshot OTP lama di inbox oldEmail SEBELUM klik Ubah agar tidak pernah mengambil OTP bekas sesi sebelumnya!
+  const oldOtpBaseline = await captureTMailOtpBaseline(oldEmail, tmailApiUrl, tmailApiKey);
+  if (oldOtpBaseline.size > 0) {
+    log('OTP', `Baseline inbox ${oldEmail} dicatat (abaikan OTP lama: ${[...oldOtpBaseline].join(', ')})`);
+  }
+  const reqTsOld = Date.now();
+
   // Step 2: Klik tombol [ Ubah / Change ] pada baris Email
   log('FIND', 'Mencari tombol Ubah / Change di baris Email...');
   let changeClicked = await page.evaluate(() => {
@@ -3446,7 +3454,10 @@ async function changeEmailOnAccount(page, oldEmail, newEmail, tmailApiUrl, tmail
     }).catch(() => {});
     await wait(2500);
 
-    const oldOtp = await fetchTMailOtp(oldEmail, tmailApiUrl, tmailApiKey, 75, log);
+    const oldOtp = await fetchTMailOtp(oldEmail, tmailApiUrl, tmailApiKey, 75, log, {
+      excludeOtps: oldOtpBaseline,
+      afterTimestamp: reqTsOld
+    });
     if (!oldOtp) {
       throw new Error(`Timeout: Tidak menerima OTP verifikasi di email lama (${oldEmail}) setelah 75 detik.`);
     }
@@ -3469,6 +3480,7 @@ async function changeEmailOnAccount(page, oldEmail, newEmail, tmailApiUrl, tmail
   await wait(500);
 
   // Klik tombol kirim kode / Konfirmasi untuk email baru
+  const reqTsNew = Date.now();
   const sentNewCode = await page.evaluate(() => {
     const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
     if (!modal) return false;
@@ -3489,7 +3501,9 @@ async function changeEmailOnAccount(page, oldEmail, newEmail, tmailApiUrl, tmail
 
   // Step 5: Ambil OTP dari inbox Email Baru
   log('OTP', `Menunggu OTP verifikasi di email baru (${newEmail})...`);
-  const newOtp = await fetchTMailOtp(newEmail, tmailApiUrl, tmailApiKey, 75, log);
+  const newOtp = await fetchTMailOtp(newEmail, tmailApiUrl, tmailApiKey, 75, log, {
+    afterTimestamp: reqTsNew
+  });
   if (!newOtp) {
     throw new Error(`Timeout: Tidak menerima OTP verifikasi di email baru (${newEmail}) setelah 75 detik.`);
   }
@@ -3640,6 +3654,10 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
     return { unlinked: true, note: 'Sudah terlepas sebelumnya' };
   }
 
+  // Snapshot OTP lama di inbox boundEmail sebelum klik Putuskan tautan
+  const unlinkOtpBaseline = boundEmail ? await captureTMailOtpBaseline(boundEmail, tmailApiUrl, tmailApiKey) : new Set();
+  const unlinkReqTs = Date.now();
+
   // Klik tombol Unlink / Putuskan pada baris Google
   let unlinkClicked = await page.evaluate(() => {
     const rows = Array.from(document.querySelectorAll('.bindItem-bKtjc4, div[class*="bindItem-"], div[class*="thirdParty"], div[class*="item-"], div[class*="Item-"]'));
@@ -3723,7 +3741,10 @@ async function unlinkGoogleFromAccount(page, boundEmail, passwordForLogin, tmail
       await wait(2000);
 
       if (boundEmail) {
-        const otpUnlink = await fetchTMailOtp(boundEmail, tmailApiUrl, tmailApiKey, 65, log);
+        const otpUnlink = await fetchTMailOtp(boundEmail, tmailApiUrl, tmailApiKey, 65, log, {
+          excludeOtps: unlinkOtpBaseline,
+          afterTimestamp: unlinkReqTs
+        });
         if (otpUnlink) {
           log('INPUT', `Memasukkan kode OTP Unlink [${otpUnlink}]...`);
           const modalInp = page.locator('div[role="dialog"] input, .arco-modal input').first();
@@ -5039,6 +5060,15 @@ async function processAccount(email, password, rawLine) {
       const recordLine = `${changedEmail}|${targetPass}|old:${oldEmail}|${new Date().toLocaleString('id-ID')}`;
       fs.appendFileSync(AKUN_UBAH_EMAIL_FILE, recordLine + '\n', 'utf8');
       moveAccountToDone(email, rawLine);
+      // Hapus juga dari antrean khusus ubah email jika ada
+      try {
+        if (fs.existsSync(CHANGE_EMAIL_QUEUE_FILE)) {
+          const rem = fs.readFileSync(CHANGE_EMAIL_QUEUE_FILE, 'utf8')
+            .split('\n')
+            .filter(l => l.trim() && !l.toLowerCase().includes(oldEmail.toLowerCase()));
+          fs.writeFileSync(CHANGE_EMAIL_QUEUE_FILE, rem.length ? rem.join('\n') + '\n' : '', 'utf8');
+        }
+      } catch (_) {}
 
       console.log(`###TELE_CHANGE_EMAIL_SUCCESS###${oldEmail}###${changedEmail}###${targetPass}###`);
       await wait(2000);
@@ -5473,24 +5503,30 @@ async function main() {
     ? [...rawAccounts]
     : rawAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
 
-  // Jika mode change_email dan antrean gsuite kosong, otomatis baca dari akun_lepas_google.txt / akun_reset_password.txt / akun_terdaftar.txt
-  if ((PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') && accounts.length === 0) {
-    for (const srcF of [AKUN_LEPAS_GOOGLE_FILE, AKUN_RESET_FILE, AKUN_TERDAFTAR_FILE, AKUN_TERKAIT_FILE]) {
-      if (!fs.existsSync(srcF)) continue;
-      const fallbackAccounts = fs.readFileSync(srcF, 'utf8')
-        .split('\n')
-        .map(l => l.trim())
-        .filter(l => l && l.includes('@'))
-        .map(line => {
-          const parts = line.split(/[:|]/);
-          return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : NEW_PASSWORD, raw: line };
-        });
-      const pendingFallback = fallbackAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
-      if (pendingFallback.length > 0) {
-        rawAccounts = fallbackAccounts;
-        accounts = pendingFallback;
-        log('INFO', `Otomatis beralih ke ${path.basename(srcF)} (${accounts.length} akun siap ubah email)`);
-        break;
+  // Jika mode change_email, prioritaskan antrean khusus (akun_ubah_email_queue.txt), lalu fallback ke riwayat akun
+  if (PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') {
+    const srcOrder = [CHANGE_EMAIL_QUEUE_FILE, AKUN_LEPAS_GOOGLE_FILE, AKUN_RESET_FILE, AKUN_TERDAFTAR_FILE, AKUN_TERKAIT_FILE];
+    if (fs.existsSync(CHANGE_EMAIL_QUEUE_FILE) && fs.readFileSync(CHANGE_EMAIL_QUEUE_FILE, 'utf8').trim() !== '') {
+      accounts = [];
+    }
+    if (accounts.length === 0) {
+      for (const srcF of srcOrder) {
+        if (!fs.existsSync(srcF)) continue;
+        const fallbackAccounts = fs.readFileSync(srcF, 'utf8')
+          .split('\n')
+          .map(l => l.trim())
+          .filter(l => l && l.includes('@'))
+          .map(line => {
+            const parts = line.split(/[:|]/);
+            return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : NEW_PASSWORD, raw: line };
+          });
+        const pendingFallback = fallbackAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
+        if (pendingFallback.length > 0) {
+          rawAccounts = fallbackAccounts;
+          accounts = pendingFallback;
+          log('INFO', `Menggunakan sumber ${path.basename(srcF)} (${accounts.length} akun siap ubah email)`);
+          break;
+        }
       }
     }
   }
