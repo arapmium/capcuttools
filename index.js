@@ -365,30 +365,6 @@ async function tryFill(page, selectors, value, timeout = 8000) {
   return false;
 }
 
-async function dismissPopups(page) {
-  // Tutup semua popup/banner yang muncul di dashboard
-  const closeSels = [
-    '[aria-label="Close"]',
-    '[aria-label="close"]',
-    'button[class*="close"]',
-    'button[class*="dismiss"]',
-    'button[class*="skip"]',
-    '[data-testid="modal-close"]',
-    '.modal-close',
-    '.lv_dialog_close',
-    '.lv_close',
-    'button.lv_btn-close',
-  ];
-  for (const sel of closeSels) {
-    try {
-      const els = await page.$$(sel);
-      for (const el of els) {
-        try { await el.click({ timeout: 2000 }); await wait(300); } catch (_) {}
-      }
-    } catch (_) {}
-  }
-}
-
 // ─── SELECT ACCOUNT IN GOOGLE POPUP (port dari BOT REGGT gsuite.py) ──────────
 async function selectAccountInGooglePopup(googlePage, email) {
   if (!googlePage || googlePage.isClosed()) return false;
@@ -467,60 +443,64 @@ async function selectAccountInGooglePopup(googlePage, email) {
   return false;
 }
 
-// ─── FILL BIRTHDAY DI CAPCUT (port dari BOT REGGT capcut.py fill_birthday) ───
+// ─── FILL BIRTHDAY DI CAPCUT (Age Gate: set_birthday_by_uid, support ID & EN) ───
 async function fillBirthday(page) {
-  log('BIRTHDAY', 'Memeriksa form Tanggal Lahir di CapCut...');
+  log('BIRTHDAY', 'Memeriksa form Tanggal Lahir / Age Gate di CapCut...');
   try {
     const birthdayInput = await page.waitForSelector(
-      "input[placeholder*='Tahun' i], input[placeholder*='Year' i]",
+      "input[placeholder*='Tahun' i], input[placeholder*='Year' i], input[maxlength='4'][class*='birthday' i], [class*='age_gate'], [class*='birthday-picker']",
       { timeout: 6000 }
     );
     if (!birthdayInput) return;
 
-    log('BIRTHDAY', 'Isi tanggal lahir CapCut...');
+    log('BIRTHDAY', 'Form Tanggal Lahir (Age Gate) terdeteksi, mengisi 2000-05-05...');
 
-    // Tahun
+    // Tahun / Year
     await tryFill(page, [
       "css=input[placeholder='Tahun']",
+      "css=input[placeholder='Year']",
+      "css=input[placeholder*='Tahun' i]",
+      "css=input[placeholder*='Year' i]",
       "css=input[maxlength='4'].gate_birthday-picker-input",
-      "xpath=//input[@maxlength='4' and (contains(@placeholder, 'Tahun') or contains(@class, 'birthday'))]",
-    ], '1995', 5000);
+      "xpath=//input[@maxlength='4' and (contains(@placeholder, 'Tahun') or contains(@placeholder, 'Year') or contains(@class, 'birthday'))]",
+    ], '2000', 5000);
 
-    // Bulan
+    // Bulan / Month
     await tryClick(page, [
-      "xpath=(//*[@role='combobox' and .//input[@placeholder='Bulan']])[1]",
-      "xpath=(//*[contains(@class, 'gate_birthday-picker')]//*[@role='combobox'])[1]",
+      "xpath=(//*[@role='combobox' and .//input[@placeholder='Bulan' or @placeholder='Month']])[1]",
+      "xpath=(//*[contains(@class, 'gate_birthday-picker') or contains(@class, 'birthday-picker')]//*[@role='combobox'])[1]",
       "xpath=(//*[@role='combobox'])[1]",
     ], 5000);
     await wait(500);
     await tryClick(page, [
-      "xpath=//li[@data-value='6' or contains(.,'Juni') or contains(.,'June')]",
-      "xpath=//li[normalize-space(.)='6' or normalize-space(.)='Juni' or normalize-space(.)='June']",
+      "xpath=//li[@data-value='5' or contains(.,'Mei') or contains(.,'May') or @data-value='6' or contains(.,'Juni') or contains(.,'June')]",
+      "xpath=//li[normalize-space(.)='5' or normalize-space(.)='Mei' or normalize-space(.)='May' or normalize-space(.)='6' or normalize-space(.)='Juni' or normalize-space(.)='June']",
+      "xpath=//*[@role='option' and (contains(.,'Mei') or contains(.,'May') or contains(.,'Juni') or contains(.,'June'))]",
     ], 3000);
 
-    // Hari
+    // Hari / Day
     await tryClick(page, [
-      "xpath=(//*[@role='combobox' and .//input[@placeholder='Hari']])[1]",
-      "xpath=(//*[contains(@class, 'gate_birthday-picker')]//*[@role='combobox'])[2]",
+      "xpath=(//*[@role='combobox' and .//input[@placeholder='Hari' or @placeholder='Day']])[1]",
+      "xpath=(//*[contains(@class, 'gate_birthday-picker') or contains(@class, 'birthday-picker')]//*[@role='combobox'])[2]",
       "xpath=(//*[@role='combobox'])[2]",
     ], 5000);
     await wait(500);
     await tryClick(page, [
-      "xpath=//li[@data-value='15' or contains(.,'15')]",
-      "xpath=//li[normalize-space(.)='15']",
+      "xpath=//li[@data-value='5' or @data-value='15' or normalize-space(.)='5' or normalize-space(.)='05' or normalize-space(.)='15']",
+      "xpath=//*[@role='option' and (normalize-space(.)='5' or normalize-space(.)='05' or normalize-space(.)='15')]",
     ], 3000);
 
-    // Klik Lanjutkan / Next setelah birthday
+    // Klik Lanjutkan / Next / Continue / Confirm setelah birthday
     await tryClick(page, [
       "css=button.lv_sign_in_panel_wide-birthday-next",
       "xpath=//button[.//span[contains(., 'Lanjutkan')] or contains(., 'Lanjutkan')]",
-      "xpath=//button[contains(normalize-space(.), 'Next') or contains(normalize-space(.), 'Berikutnya')]",
+      "xpath=//button[contains(normalize-space(.), 'Next') or contains(normalize-space(.), 'Continue') or contains(normalize-space(.), 'Berikutnya') or contains(normalize-space(.), 'Confirm') or contains(normalize-space(.), 'Submit')]",
       "button:has-text('Lanjutkan')",
       "button:has-text('Next')",
+      "button:has-text('Continue')",
     ], 5000);
 
-    log('OK', 'Birthday selesai diisi');
-    // Delay 3 detik setelah birthday selesai (sesuai flow)
+    log('OK', 'Birthday / Age Gate selesai diisi');
     await wait(3000);
   } catch (_) {
     // Birthday tidak muncul, lanjut
@@ -1038,7 +1018,9 @@ async function dismissAnnouncementPopups(page) {
 
         const KEYWORDS = [
           'kabar terbaru', "what's new", 'gpt image', 'kini sudah tersedia',
-          'is now available', 'editor video', 'video editor'
+          'is now available', 'editor video', 'video editor',
+          'video studio', 'design studio', 'dreamina', 'seedance',
+          'infinite canvas', 'video agent', 'all-in-one video agent'
         ];
 
         // Cari container pengumuman (jangan sentuh container pricing modal yang memuat kursi / rp / bulan / batas)
@@ -1145,9 +1127,132 @@ async function dismissSeedancePromoBanner(page) {
   } catch (_) {}
 }
 
+// ─── DISMISS PERSONA QUESTIONNAIRE POPUP (get_questionnaire di /profile) ─────
+async function dismissPersonaQuestionnaire(page) {
+  try {
+    for (let step = 0; step < 3; step++) {
+      const handled = await page.evaluate(() => {
+        const isVisible = el => !!(el && (el.offsetWidth || el.offsetHeight || (typeof el.getClientRects === 'function' && el.getClientRects().length > 0)));
+        const mc = el => {
+          if (!el) return;
+          try { el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (_) {}
+          el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+          if (typeof el.focus === 'function') el.focus();
+          el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+          el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          if (typeof el.click === 'function') el.click();
+        };
+
+        const bodyText = (document.body.innerText || '').toLowerCase();
+        const isQuestionnaire =
+          bodyText.includes('which of the following roles best describes you') ||
+          bodyText.includes('your feedback will help us personalize') ||
+          bodyText.includes('peran mana yang paling menggambarkan') ||
+          bodyText.includes('membantu kami mempersonalisasi') ||
+          (bodyText.includes('personal user') && bodyText.includes('full-time social media creator'));
+
+        if (!isQuestionnaire) return null;
+
+        // 1. Cari modal questionnaire
+        const modals = [...document.querySelectorAll('div[role="dialog"], [class*="modal"], [class*="Modal"], [class*="questionnaire"], [class*="persona"]')].filter(el => {
+          if (!isVisible(el)) return false;
+          const t = (el.innerText || '').toLowerCase();
+          return t.includes('roles best describes you') || t.includes('personalize your experience') ||
+                 t.includes('peran mana') || t.includes('personal user');
+        });
+        const root = modals[0] || document;
+
+        // 2. Prioritaskan tombol Skip / Lewati jika tersedia
+        const skipBtns = [...root.querySelectorAll('button, a, span, div')].filter(el => {
+          if (!isVisible(el)) return false;
+          const t = (el.textContent || '').trim().toLowerCase();
+          return (t === 'skip' || t === 'lewati' || t === 'skip for now' || t === 'lewati sekarang') && (!el.children || el.children.length <= 2);
+        });
+        if (skipBtns.length > 0) {
+          mc(skipBtns[0]);
+          return 'Skip clicked';
+        }
+
+        // 3. Jika tidak ada Skip, pilih opsi "Personal user" / "Pengguna pribadi" / "Student"
+        const optionLabels = ['personal user', 'pengguna pribadi', 'student', 'pelajar'];
+        let optionClicked = false;
+        for (const label of optionLabels) {
+          const opt = [...root.querySelectorAll('button, div, span, li, label')].find(el => {
+            if (!isVisible(el)) return false;
+            const t = (el.textContent || '').trim().toLowerCase();
+            return t === label && (!el.children || el.children.length <= 3);
+          });
+          if (opt) {
+            mc(opt);
+            optionClicked = true;
+            break;
+          }
+        }
+
+        // 4. Klik Next / Continue / Done / Lanjutkan / Selesai
+        const nextLabels = ['next', 'continue', 'done', 'submit', 'start', 'get started', 'lanjutkan', 'berikutnya', 'selesai', 'mulai'];
+        const nextBtn = [...root.querySelectorAll('button, [role="button"], a')].find(el => {
+          if (!isVisible(el) || el.disabled) return false;
+          const t = (el.textContent || '').trim().toLowerCase();
+          return nextLabels.includes(t);
+        });
+        if (nextBtn) {
+          mc(nextBtn);
+          return optionClicked ? 'Option + Next clicked' : 'Next clicked';
+        }
+
+        return optionClicked ? 'Option selected' : null;
+      });
+
+      if (handled) {
+        log('OK', `Popup Persona Questionnaire ditangani: ${handled}`);
+        await wait(700);
+      } else {
+        break;
+      }
+    }
+  } catch (err) {
+    log('WARN', `Dismiss persona questionnaire error: ${err.message}`);
+  }
+}
+
+// ─── DISMISS COOKIE PRIVACY BANNER (web-cookie-privacy/config) ────────────────
+async function dismissCookiePrivacyBanner(page) {
+  try {
+    const res = await page.evaluate(() => {
+      const isVisible = el => !!(el && (el.offsetWidth || el.offsetHeight || (typeof el.getClientRects === 'function' && el.getClientRects().length > 0)));
+      const banners = [...document.querySelectorAll('[class*="cookie" i], [id*="cookie" i], [class*="privacy" i], div[role="dialog"]')].filter(el => {
+        if (!isVisible(el)) return false;
+        const t = (el.innerText || '').toLowerCase();
+        return t.includes('cookie') && (t.includes('accept') || t.includes('terima') || t.includes('allow'));
+      });
+      for (const b of banners) {
+        const btn = [...b.querySelectorAll('button, [role="button"], a')].find(el => {
+          if (!isVisible(el)) return false;
+          const t = (el.textContent || '').trim().toLowerCase();
+          return t === 'accept all' || t === 'accept' || t === 'terima semua' || t === 'terima' || t === 'allow all' || t === 'agree';
+        });
+        if (btn) {
+          btn.click();
+          return btn.textContent.trim();
+        }
+      }
+      return null;
+    });
+    if (res) {
+      log('OK', `Banner Cookie Privacy ditutup: ${res}`);
+      await wait(400);
+    }
+  } catch (_) {}
+}
+
 // ─── DISMISS ALL POPUPS (ONBOARDING & SURVEY) ─────────────────────────────────
 async function dismissPopups(page) {
-  log('FIND', 'Membersihkan popup onboarding & survey...');
+  log('FIND', 'Membersihkan popup onboarding, persona & survey...');
+  await dismissCookiePrivacyBanner(page);
+  await dismissPersonaQuestionnaire(page);
   await dismissAnnouncementPopups(page);
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
@@ -1246,8 +1351,40 @@ async function dismissPopups(page) {
   }
 }
 
-// ─── NAVIGATE TO MY EDIT ─────────────────────────────────────────────────────
+// ─── NAVIGATE TO DASHBOARD (/profile atau /my-edit) ──────────────────────────
 async function goToMyEdit(page) {
+  // CapCut versi terbaru mengarahkan user setelah login ke https://www.capcut.com/profile
+  await wait(1500);
+  await fillBirthday(page);
+
+  const curUrl = page.url();
+  log('NAVIGATE', `Cek halaman pasca-login (saat ini: ${curUrl})...`);
+
+  if (curUrl.includes('capcut.com/profile') || curUrl.includes('capcut.com/my-edit')) {
+    await wait(2500);
+    await dismissPopups(page);
+
+    // Jika tombol Upgrade/Tingkatkan sudah terlihat di /profile atau /my-edit, tidak perlu reload paksa
+    const hasUpgradeBtn = await page.evaluate(() => {
+      const isVisible = el => !!(el && (el.offsetWidth || el.offsetHeight || (typeof el.getClientRects === 'function' && el.getClientRects().length > 0)));
+      if (document.querySelector('span.upgrade-text, div.upgrade-text, button.upgrade-text, [class*="upgrade-text"], div.LvHeaderUpgradeVipNew, [class*="HeaderUpgrade"], [class*="header-upgrade"]')) {
+        return true;
+      }
+      const WORDS = ['upgrade', 'tingkatkan', 'join pro', 'gabung pro', 'get pro', 'try pro', 'coba gratis'];
+      return [...document.querySelectorAll('button, div, span, a')].some(el => {
+        if (!isVisible(el)) return false;
+        const txt = (el.textContent || '').trim().toLowerCase();
+        return WORDS.includes(txt) && (!el.firstElementChild || el.childElementCount <= 2);
+      });
+    }).catch(() => false);
+
+    if (hasUpgradeBtn) {
+      log('OK', `Dashboard CapCut siap di ${page.url()} (tombol Upgrade terdeteksi)`);
+      await wait(800);
+      return;
+    }
+  }
+
   log('NAVIGATE', 'Navigate ke CapCut My Edit...');
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
@@ -1263,6 +1400,7 @@ async function goToMyEdit(page) {
     }
   }
   await wait(3000);
+  await fillBirthday(page);
   await dismissPopups(page);
   await wait(1000);
 }
@@ -1476,11 +1614,26 @@ async function extractTeamsCashierLink(page, email = '') {
   };
   page.on('response', responseHandler);
 
-  // Step 1: Klik tombol Upgrade di header (persis BOT REGGT)
+  // Step 1: Klik tombol Upgrade di header (support /profile & /my-edit)
   log('CLICK', 'Mencari dan mengklik tombol Upgrade / Tingkatkan di header (maks 25s)...');
   let headerClicked = false;
+  let switchedDashboardFallback = false;
   for (let attempt = 0; attempt < 25; attempt++) {
     try {
+      // Pada detik ke-10 jika belum ketemu, bersihkan popup lagi atau pindah antara /profile <-> /my-edit
+      if (attempt === 8) {
+        await dismissPopups(page);
+      } else if (attempt === 13 && !switchedDashboardFallback) {
+        switchedDashboardFallback = true;
+        const altUrl = page.url().includes('/profile')
+          ? 'https://www.capcut.com/my-edit'
+          : 'https://www.capcut.com/profile';
+        log('NAVIGATE', `Tombol Upgrade belum muncul, coba beralih ke ${altUrl}...`);
+        await page.goto(altUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+        await wait(2500);
+        await dismissPopups(page);
+      }
+
       const hit = await page.evaluate(() => {
         const isVisible = el => {
           if (!el) return false;
@@ -1506,7 +1659,7 @@ async function extractTeamsCashierLink(page, email = '') {
         if (lama && isVisible(lama)) { mc(lama); return 'LvHeaderUpgradeVipNew'; }
 
         // Text matching di berbagai tag HTML
-        const WORDS = ['upgrade', 'tingkatkan', 'join pro', 'join vip', 'gabung pro', 'nâng cấp', 'pro', 'get pro', 'coba gratis', 'try pro'];
+        const WORDS = ['upgrade', 'tingkatkan', 'join pro', 'join vip', 'gabung pro', 'nâng cấp', 'pro', 'get pro', 'coba gratis', 'try pro', 'upgrade to pro', 'tingkatkan ke pro'];
         for (const el of document.querySelectorAll('button, div, span, a, p')) {
           if (!isVisible(el)) continue;
           const txt = (el.textContent || '').trim().toLowerCase();
@@ -1553,8 +1706,35 @@ async function extractTeamsCashierLink(page, email = '') {
   // Reset cashier url listener agar tidak menggunakan url lama
   capturedCashierUrl = null;
   await dismissAnnouncementPopups(page);
+  await dismissSeedancePromoBanner(page);
 
-  // Step 2: Scroll modal ke kanan untuk memastikan Tim card terlihat
+  // Step 2: Jika modal pricing memisahkan tab Individual vs Teams/Tim, klik tab Teams/Tim terlebih dahulu
+  const switchedToTeamsTab = await page.evaluate(() => {
+    const isVisible = el => !!(el && (el.offsetWidth || el.offsetHeight || (typeof el.getClientRects === 'function' && el.getClientRects().length > 0)));
+    const modal = document.querySelector('div[role="dialog"], [class*="modal"], [class*="Modal"], [class*="dialog"]') || document;
+    const modalTxt = (modal.innerText || '').toLowerCase();
+    // Jika kartu kursi/seats sudah terlihat langsung, tidak perlu klik tab
+    if (modalTxt.includes('2 kursi') || modalTxt.includes('2 seats') || modalTxt.includes('per kursi') || modalTxt.includes('per seat')) {
+      return null;
+    }
+    const tabWords = ['teams', 'team', 'tim', 'for teams', 'untuk tim', 'business', 'bisnis'];
+    const tab = [...modal.querySelectorAll('[role="tab"], button, div, span')].find(el => {
+      if (!isVisible(el)) return false;
+      const t = (el.textContent || '').trim().toLowerCase();
+      return tabWords.includes(t) && (!el.children || el.children.length <= 2);
+    });
+    if (tab) {
+      tab.click();
+      return tab.textContent.trim();
+    }
+    return null;
+  }).catch(() => null);
+  if (switchedToTeamsTab) {
+    log('OK', `Beralih ke tab Teams di modal pricing: ${switchedToTeamsTab}`);
+    await wait(1200);
+  }
+
+  // Step 2b: Scroll modal ke kanan untuk memastikan Tim card terlihat
   log('FIND', 'Memastikan Tim card terlihat & fokus...');
   await page.evaluate(() => {
     const modal = document.querySelector('div[role="dialog"], [class*="modal"], [class*="Modal"], [class*="dialog"]') || document;
@@ -1678,6 +1858,13 @@ async function extractTeamsCashierLink(page, email = '') {
       };
 
       // Strategy 1: Cari elemen dengan teks target kursi/seats (${seats} kursi / ${seats} seats) dan temukan tombol Tingkatkan di container yang sama
+      const isTeamCta = (bTxt) => {
+        return bTxt === 'tingkatkan' || bTxt === 'upgrade' ||
+               bTxt === 'mulai uji coba' || bTxt === 'start free trial' ||
+               bTxt === 'berlangganan' || bTxt === 'subscribe' ||
+               bTxt.startsWith('tingkatkan') || bTxt.startsWith('upgrade');
+      };
+
       const seatEls = [...document.querySelectorAll('*')].filter(el => {
         if (!el.offsetParent) return false;
         const txt = (el.textContent || '').trim().toLowerCase();
@@ -1691,7 +1878,7 @@ async function extractTeamsCashierLink(page, email = '') {
           const btns = [...p.querySelectorAll('button, [role="button"], div, a')].filter(b => {
             if (!b.offsetParent) return false;
             const bTxt = (b.textContent || '').trim().toLowerCase();
-            return (bTxt === 'tingkatkan' || bTxt === 'upgrade') && (!b.children || b.children.length <= 2);
+            return isTeamCta(bTxt) && (!b.children || b.children.length <= 2);
           });
           if (btns.length > 0) {
             mc(btns[btns.length - 1]);
@@ -1701,19 +1888,19 @@ async function extractTeamsCashierLink(page, email = '') {
         }
       }
 
-      // Strategy 2: Cari card yang mengandung "per kursi" / "Tim" / "Teams"
+      // Strategy 2: Cari card yang mengandung "per kursi" / "per seat" / "Tim" / "Teams"
       const cards = [...document.querySelectorAll('div, section, article')].filter(el => {
         if (!el.offsetParent) return false;
         const txt = (el.textContent || '').toLowerCase();
-        return (txt.includes('per kursi') || txt.includes('tim') || txt.includes('teams')) &&
-               (txt.includes('tingkatkan') || txt.includes('upgrade'));
+        return (txt.includes('per kursi') || txt.includes('per seat') || txt.includes('tim') || txt.includes('teams')) &&
+               (txt.includes('tingkatkan') || txt.includes('upgrade') || txt.includes('subscribe') || txt.includes('berlangganan'));
       });
 
       for (const card of cards.reverse()) {
         const btns = [...card.querySelectorAll('button, [role="button"], a, div')].filter(b => {
           if (!b.offsetParent) return false;
           const bTxt = (b.textContent || '').trim().toLowerCase();
-          return (bTxt === 'tingkatkan' || bTxt === 'upgrade') && (!b.children || b.children.length <= 2);
+          return isTeamCta(bTxt) && (!b.children || b.children.length <= 2);
         });
         if (btns.length > 0) {
           mc(btns[btns.length - 1]);
@@ -1727,7 +1914,7 @@ async function extractTeamsCashierLink(page, email = '') {
     // Strategy 3 (Playwright XPath Ancestor Search):
     if (!clicked) {
       try {
-        const teamBtnLocator = page.locator(`xpath=//*[contains(., "${TARGET_SEATS} kursi") or contains(., "${TARGET_SEATS} seats") or contains(., "per kursi")]/ancestor::div[contains(., "Tingkatkan") or contains(., "Upgrade")]//button[normalize-space(.)="Tingkatkan" or normalize-space(.)="Upgrade"]`);
+        const teamBtnLocator = page.locator(`xpath=//*[contains(., "${TARGET_SEATS} kursi") or contains(., "${TARGET_SEATS} seats") or contains(., "per kursi") or contains(., "per seat")]/ancestor::div[contains(., "Tingkatkan") or contains(., "Upgrade")]//button[normalize-space(.)="Tingkatkan" or normalize-space(.)="Upgrade"]`);
         if (await teamBtnLocator.last().isVisible({ timeout: 2000 })) {
           await teamBtnLocator.last().click({ force: true });
           clicked = true;
@@ -1737,7 +1924,7 @@ async function extractTeamsCashierLink(page, email = '') {
 
     if (!clicked) {
       try {
-        const fallbackBtn = page.locator('button:has-text("Tingkatkan"), button:has-text("Upgrade")').last;
+        const fallbackBtn = page.locator('button:has-text("Tingkatkan"), button:has-text("Upgrade")').last();
         if (await fallbackBtn.isVisible({ timeout: 2000 })) {
           await fallbackBtn.click({ force: true });
           clicked = true;

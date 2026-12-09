@@ -9,16 +9,21 @@ akun_login_join.txt
 
 # Runtime data files
 akun_canva.txt
+akun_capcut.txt
 akun_gagal.txt
 akun_join_tim.txt
+akun_lepas_google.txt
 akun_reset_password.txt
 akun_sudah_login
 akun_terdaftar.txt
 akun_terkait.txt
+akun_ubah_email.txt
+daftar_email_reset.txt
 result.txt
 
 # HAR captures (sensitive network logs)
 *.har
+terbaru capcut.com
 
 # Archives
 *.zip
@@ -33,3 +38,4 @@ screenshots/
 .browsers/
 .tmp/
 browser_profile/
+browser_profiles/
