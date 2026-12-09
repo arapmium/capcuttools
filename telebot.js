@@ -234,6 +234,7 @@ function mulaiBot() {
                 Markup.button.callback('🔥 Kaitkan + Reset + Unlink Google', 'menu_bind_center'),
             ],
             [
+                Markup.button.callback('🌐 Pilih Domain Email', 'menu_tmail_domain'),
                 Markup.button.callback('✨ Daftar Akun CapCut Baru', 'menu_daftar_capcut'),
             ],
             [
@@ -320,10 +321,14 @@ function mulaiBot() {
         const lepasCount = countLinesWithAt(path.join(__dirname, 'akun_lepas_google.txt'));
         const failCount = countNonEmptyLines(path.join(__dirname, 'akun_gagal.txt'));
 
+        const activeDomain = process.env.tmail_domain || 'arapmium.web.id';
+        const domainDisplay = activeDomain === 'random' ? 'Acak (arapmium.web.id / aicgpt.my.id / arapgege.app)' : `@${activeDomain}`;
+
         const msg =
             `🎬 <b>PUSAT KENDALI OTOMATISASI CAPCUT</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
             `📊 <b>Ringkasan Data & Antrean CapCut:</b>\n` +
+            `• 🌐 <b>Domain Email Aktif:</b> <code>${escapeHtml(domainDisplay)}</code>\n` +
             `• 📂 <b>Antrean GSuite:</b> <b>${gsuiteCount} akun</b> <i>(Selesai: ${doneCount})</i>\n` +
             `• 💳 <b>Hasil Cashier (result.txt):</b> <b>${resultCount} link</b>\n` +
             `• ✨ <b>Akun Baru Terdaftar:</b> <b>${regCount} akun</b>\n` +
@@ -712,15 +717,19 @@ function mulaiBot() {
         const targetCount = count ? count : 0;
         const countText = targetCount > 0 ? `${targetCount} akun` : 'Semua akun';
 
+        const activeDomLabel = (process.env.tmail_domain || 'arapmium.web.id') === 'random'
+            ? 'Acak (3 Domain)'
+            : `@${process.env.tmail_domain || 'arapmium.web.id'}`;
+
         let descText = 'Proses otomatisasi sedang berjalan. Link cashier akan otomatis dikirimkan ke chat ini begitu berhasil didapatkan.';
         if (planMode === 'bind_only') {
-            descText = 'Proses otomatisasi sedang berjalan. Email akan otomatis dikaitkan ke akun CapCut via @arapmium.web.id.';
+            descText = `Proses otomatisasi sedang berjalan. Email akan otomatis dikaitkan ke akun CapCut via ${activeDomLabel}.`;
         } else if (planMode === 'bind_reset') {
-            descText = `Proses gabungan berjalan: Bot akan login Google -> Kaitkan email @arapmium.web.id -> Reset Password (${newPassEnv}) secara otomatis dalam 1 sesi.`;
+            descText = `Proses gabungan berjalan: Login Google -> Tautkan email (${activeDomLabel}) -> Logout -> Reset Password (${newPassEnv}) dalam 1 sesi.`;
         } else if (planMode === 'bind_reset_unlink' || planMode === 'full_bind') {
-            descText = `Proses ALL-IN-ONE berjalan: Bot akan login Google -> Kaitkan email @arapmium.web.id -> Set/Reset Password (${newPassEnv}) -> Unlink Google agar akun berdiri sendiri. Hasil dicatat di akun_lepas_google.txt.`;
+            descText = `Siklus ALL-IN-ONE berjalan: Login Google -> Tautkan email (${activeDomLabel}) -> Logout -> Reset Sandi (${newPassEnv}) -> Balik ke halaman akun -> Putuskan tautan Google. Hasil dicatat di akun_lepas_google.txt.`;
         } else if (planMode === 'bind_unlink') {
-            descText = 'Proses gabungan berjalan: Kaitkan email @arapmium.web.id -> Unlink Google.';
+            descText = `Proses gabungan berjalan: Tautkan email (${activeDomLabel}) -> Putuskan tautan Google.`;
         } else if (planMode === 'unlink_only') {
             descText = 'Bot akan login ke akun terkait dan memutus tautan (Unlink) Google dari Account Center CapCut.';
         } else if (planMode === 'reset_password') {
@@ -1691,23 +1700,29 @@ function mulaiBot() {
         const terkaitCount = countLinesWithAt(path.join(__dirname, 'akun_terkait.txt'));
         const lepasCount = countLinesWithAt(path.join(__dirname, 'akun_lepas_google.txt'));
 
+        const curDom = process.env.tmail_domain || 'arapmium.web.id';
+        const curDomText = curDom === 'random' ? 'Acak (arapmium.web.id / aicgpt.my.id / arapgege.app)' : `@${curDom}`;
+
         const msg =
             `🔥 <b>PUSAT KAITKAN EMAIL, RESET SANDI & UNLINK GOOGLE</b>\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-            `Ubah akun Google GSuite menjadi akun CapCut mandiri dengan email <code>@${escapeHtml(process.env.tmail_domain || 'arapmium.web.id')}</code> + password.\n\n` +
+            `Siklus otomatis:\n` +
+            `<code>Login Google ➔ Tautkan Email ➔ Logout ➔ Reset Sandi ➔ Login Ulang ➔ Putuskan Google</code>\n\n` +
+            `• 🌐 <b>Domain Email:</b> <code>${escapeHtml(curDomText)}</code>\n` +
             `• 📂 <b>Antrean GSuite:</b> <b>${gsuiteCount} akun</b>\n` +
             `• 🔗 <b>Terkait Email:</b> <b>${terkaitCount} akun</b>\n` +
             `• 🔓 <b>Sudah Lepas Google:</b> <b>${lepasCount} akun</b>\n` +
             `• 🔑 <b>Password Baru (.env):</b> <code>${escapeHtml(newPassEnv)}</code>\n\n` +
-            `<b>Pilih mode pengerjaan sekaligus:</b>`;
+            `<b>Pilih mode pengerjaan:</b>`;
 
         await ctx.reply(msg, {
             parse_mode: 'HTML',
             ...Markup.inlineKeyboard([
-                [Markup.button.callback('🔥 Kaitkan + Reset Sandi + Unlink Google', 'plan_bind_reset_unlink')],
-                [Markup.button.callback('🔗🔑 Kaitkan Email + Reset Sandi', 'plan_bind_reset')],
+                [Markup.button.callback('🔥 Kaitkan + Logout + Reset + Putuskan Google', 'plan_bind_reset_unlink')],
+                [Markup.button.callback('🔗🔑 Kaitkan Email + Logout + Reset Sandi', 'plan_bind_reset')],
                 [Markup.button.callback('🔗 Kaitkan Email Saja', 'plan_bind')],
-                [Markup.button.callback('🔓 Unlink Google Saja (Akun Terkait)', 'plan_unlink_only')],
+                [Markup.button.callback('🔓 Putuskan Google Saja (Akun Terkait)', 'plan_unlink_only')],
+                [Markup.button.callback('🌐 Ganti Domain Email (arapmium / aicgpt / arapgege)', 'menu_tmail_domain')],
                 [
                     Markup.button.callback('🔓 Lihat Lepas Google', 'view_lepas_google'),
                     Markup.button.callback('📥 Download .txt', 'download_lepas_google')
@@ -1719,6 +1734,69 @@ function mulaiBot() {
             ])
         });
     });
+
+    // ── ACTION: Menu Pilihan Domain Email (arapmium.web.id/email) ──
+    bot.action('menu_tmail_domain', async (ctx) => {
+        await ctx.answerCbQuery();
+        const cur = (process.env.tmail_domain || 'arapmium.web.id').trim().toLowerCase();
+        const mark = (d) => cur === d ? '✅ ' : '';
+
+        await ctx.reply(
+            `🌐 <b>PILIH DOMAIN EMAIL CAPCUT (ARAPMIUM HUB)</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `Domain aktif saat ini: <code>${escapeHtml(cur)}</code>\n\n` +
+            `Domain yang dipilih akan digunakan otomatis untuk:\n` +
+            `• Tautkan Email (+ Reset & Unlink Google)\n` +
+            `• Daftar Akun CapCut Baru & Daftar + Join Tim\n\n` +
+            `Silakan pilih domain di bawah ini:`,
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    [Markup.button.callback(`${mark('arapmium.web.id')}@arapmium.web.id`, 'set_tmail_dom_arapmium')],
+                    [Markup.button.callback(`${mark('aicgpt.my.id')}@aicgpt.my.id`, 'set_tmail_dom_aicgpt')],
+                    [Markup.button.callback(`${mark('arapgege.app')}@arapgege.app`, 'set_tmail_dom_arapgege')],
+                    [Markup.button.callback(`${mark('random')}🎲 Acak (Semua 3 Domain)`, 'set_tmail_dom_random')],
+                    [
+                        Markup.button.callback('🔥 Menu Kaitkan & Unlink', 'menu_bind_center'),
+                        Markup.button.callback('⬅️ Menu CapCut', 'open_menu_capcut')
+                    ],
+                ])
+            }
+        );
+    });
+
+    const DOMAIN_MAP = {
+        set_tmail_dom_arapmium: 'arapmium.web.id',
+        set_tmail_dom_aicgpt: 'aicgpt.my.id',
+        set_tmail_dom_arapgege: 'arapgege.app',
+        set_tmail_dom_random: 'random',
+    };
+
+    for (const [cbKey, domVal] of Object.entries(DOMAIN_MAP)) {
+        bot.action(cbKey, async (ctx) => {
+            await ctx.answerCbQuery();
+            setEnvValue('tmail_domain', domVal);
+            process.env.tmail_domain = domVal;
+            process.env.TMAIL_DOMAIN = domVal;
+
+            const label = domVal === 'random'
+                ? 'Acak (arapmium.web.id, aicgpt.my.id, arapgege.app)'
+                : `@${domVal}`;
+
+            await ctx.reply(
+                `✅ <b>Domain Email Berhasil Diubah!</b>\n\n` +
+                `• <b>Domain Aktif:</b> <code>${escapeHtml(label)}</code>\n` +
+                `• <i>Tersimpan otomatis ke file <code>.env</code>.</i>`,
+                {
+                    parse_mode: 'HTML',
+                    ...Markup.inlineKeyboard([
+                        [Markup.button.callback('🔥 Buka Menu Kaitkan & Unlink', 'menu_bind_center')],
+                        [Markup.button.callback('🎬 Menu CapCut', 'open_menu_capcut')],
+                    ])
+                }
+            );
+        });
+    }
 
     // ── ACTION: Pilih Kaitkan Email Saja ──
     bot.action('plan_bind', async (ctx) => {

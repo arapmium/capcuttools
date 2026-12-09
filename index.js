@@ -29,7 +29,7 @@ const TMAIL_API_KEY   = (process.env.tmail_api_key || process.env.TMAIL_API_KEY 
 const NEW_PASSWORD    = (process.env.new_password || process.env.NEW_PASSWORD || process.env.password_capcut || 'masuk123').trim();
 const DAFTAR_PASSWORD = (process.env.daftar_password || process.env.DAFTAR_PASSWORD || process.env.password_capcut || 'masuk123').trim();
 
-const { generateRandomEmail, fetchTMailOtp, fetchTMailResetLink } = require('./tmail');
+const { generateRandomEmail, fetchTMailOtp, fetchTMailResetLink, isSupportedTMailDomain } = require('./tmail');
 
 const GSUITE_FILE           = path.join(__dirname, 'gsuite');
 const RESULT_FILE           = path.join(__dirname, 'result.txt');
@@ -2977,7 +2977,7 @@ function findKnownBoundEmail(gsuiteEmail, maskedHint = '', rawLine = '') {
     if (matched) return matched;
   }
 
-  const arapMatch = candidates.find(c => c.toLowerCase().endsWith(`@${TMAIL_DOMAIN.toLowerCase()}`));
+  const arapMatch = candidates.find(c => isSupportedTMailDomain(c, TMAIL_DOMAIN));
   return arapMatch || candidates[0];
 }
 
@@ -3303,6 +3303,51 @@ async function bindEmailToAccount(page, targetEmail, tmailApiUrl, tmailApiKey) {
   await wait(4000);
   log('SUCCESS', `🎉 Email ${targetEmail} BERHASIL DIKAITKAN ke akun CapCut!`);
   return targetEmail;
+}
+
+// ─── LOGOUT BERSIH DARI SESI CAPCUT ──────────────────────────────────────────
+async function logoutCapCut(page) {
+  log('LOGOUT', 'Melakukan logout dari sesi CapCut (sebelum reset sandi)...');
+  try {
+    // 1. Coba klik avatar di pojok kanan atas lalu klik Keluar / Log out / Sign out
+    const avatarSelectors = [
+      '.lv_header-user',
+      '.user-avatar',
+      'div[class*="avatar"]',
+      'img[class*="avatar"]',
+      'header button:last-child'
+    ];
+    for (const sel of avatarSelectors) {
+      try {
+        const av = page.locator(sel).last();
+        if (await av.isVisible({ timeout: 1000 })) {
+          await av.click({ force: true });
+          await wait(800);
+          break;
+        }
+      } catch (_) {}
+    }
+
+    const logoutBtn = page.locator('text=/^(Log out|Sign out|Keluar|Logout)$/i, button:has-text("Keluar"), button:has-text("Log out"), button:has-text("Sign out"), div[role="menuitem"]:has-text("Keluar"), div[role="menuitem"]:has-text("Log out")').first();
+    if (await logoutBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await logoutBtn.click({ force: true });
+      await wait(2000);
+      log('OK', 'Tombol Logout CapCut berhasil diklik.');
+    }
+  } catch (_) {}
+
+  // 2. Pastikan cookies & storage bersih total agar sesi Google benar-benar ter-logout
+  try {
+    await page.evaluate(() => {
+      try { localStorage.clear(); } catch (_) {}
+      try { sessionStorage.clear(); } catch (_) {}
+    }).catch(() => {});
+    await page.context().clearCookies();
+    log('OK', 'Sesi & cookies CapCut dibersihkan (Logout selesai).');
+  } catch (err) {
+    log('WARN', `Clear cookies info: ${err.message}`);
+  }
+  await wait(1000);
 }
 
 // ─── UNLINK GOOGLE ACCOUNT FROM CAPCUT ACCOUNT CENTER ─────────────────────────
@@ -4330,7 +4375,7 @@ async function loginCapCutWithEmail(page, email, password, tmailApiUrl = 'https:
     ).first().isVisible({ timeout: 2000 });
   } catch (_) {}
 
-  if (otpNeeded && (email.includes('@arapmium.web.id') || email.includes(TMAIL_DOMAIN))) {
+  if (otpNeeded && isSupportedTMailDomain(email, TMAIL_DOMAIN)) {
     log('OTP', `Deteksi verifikasi OTP login untuk ${email}. Mengambil dari ArapMium...`);
     const otpCode = await fetchTMailOtp(email, tmailApiUrl, tmailApiKey, 60, log);
     if (otpCode) {
@@ -4706,7 +4751,7 @@ async function processAccount(email, password, rawLine) {
       let targetEmail = email;
       if (rawLine && rawLine.includes('@')) {
         const parts = rawLine.split(/[:|]/);
-        const arapMatch = parts.find(p => p.trim().includes(`@${TMAIL_DOMAIN}`) || (p.includes('@') && !p.includes('dewaa.id') && !p.includes('gmail.com')));
+        const arapMatch = parts.find(p => isSupportedTMailDomain(p.trim(), TMAIL_DOMAIN) || (p.includes('@') && !p.includes('dewaa.id') && !p.includes('gmail.com')));
         if (arapMatch) {
           targetEmail = arapMatch.trim();
         } else if (parts.length >= 3 && parts[2].includes('@')) {
@@ -4738,7 +4783,7 @@ async function processAccount(email, password, rawLine) {
       let targetPass = password || NEW_PASSWORD;
       if (rawLine && rawLine.includes('@')) {
         const parts = rawLine.split(/[:|]/);
-        const arapMatch = parts.find(p => p.trim().includes(`@${TMAIL_DOMAIN}`) || (p.includes('@') && !p.includes('dewaa.id') && !p.includes('gmail.com')));
+        const arapMatch = parts.find(p => isSupportedTMailDomain(p.trim(), TMAIL_DOMAIN) || (p.includes('@') && !p.includes('dewaa.id') && !p.includes('gmail.com')));
         if (arapMatch) {
           targetEmail = arapMatch.trim();
         } else if (parts.length >= 3 && parts[2].includes('@')) {
@@ -4886,33 +4931,22 @@ async function processAccount(email, password, rawLine) {
       let finalPassword = password;
       let googleUnlinked = false;
 
-      // Tahap 2: Reset / Pasang Kata Sandi CapCut (Wajib sebelum Unlink Google agar akun berdiri sendiri)
+      // Tahap 2 & 3: Logout sesi Google -> Reset / Set Kata Sandi CapCut (agar sesi login bersih)
       if (doReset) {
-        log('STEP', `[2/3] Melanjutkan Reset / Set Password CapCut untuk ${boundEmail} -> ${NEW_PASSWORD}...`);
-        if (browser) {
-          // Gunakan context baru yang bersih (belum login) agar /forget-password tidak ter-redirect ke dashboard
-          let resetContext = null;
-          try {
-            resetContext = await browser.newContext(contextOptions);
-            const resetPage = await resetContext.newPage();
-            await resetPage.setViewportSize({ width: 1440, height: 960 }).catch(() => {});
-            await resetCapCutPassword(resetPage, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
-          } finally {
-            if (resetContext) await resetContext.close().catch(() => {});
-          }
-        } else {
-          await context.clearCookies().catch(() => {});
-          await resetCapCutPassword(page, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
-        }
+        log('STEP', `[2/4] Logout dari sesi Google sebelum reset sandi...`);
+        await logoutCapCut(page);
+
+        log('STEP', `[3/4] Reset / Set Sandi CapCut untuk ${boundEmail} -> ${NEW_PASSWORD}...`);
+        await resetCapCutPassword(page, boundEmail, NEW_PASSWORD, TMAIL_API_URL);
         finalPassword = NEW_PASSWORD;
 
         const resetRecord = `${email}:${NEW_PASSWORD}:${boundEmail}:${new Date().toLocaleString('id-ID')}`;
         fs.appendFileSync(AKUN_RESET_FILE, resetRecord + '\n', 'utf8');
       }
 
-      // Tahap 3: Unlink / Lepas Tautan Google dari Account Center CapCut
+      // Tahap 4: Balik ke halaman akun (login ulang via email & sandi baru) -> Putuskan Tautan Google
       if (doUnlink) {
-        log('STEP', `[3/3] Melanjutkan Unlink Google untuk ${boundEmail}...`);
+        log('STEP', `[4/4] Balik ke Account Center & Putuskan Tautan Google untuk ${boundEmail}...`);
         const unlinkRes = await unlinkGoogleFromAccount(
           page,
           boundEmail,

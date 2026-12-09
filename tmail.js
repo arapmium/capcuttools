@@ -22,19 +22,42 @@ const LAST_NAMES = [
   'putra', 'harris', 'siregar', 'martin', 'setiawan', 'thompson', 'gunawan', 'lee'
 ];
 
+const AVAILABLE_DOMAINS = [
+  'arapmium.web.id',
+  'aicgpt.my.id',
+  'arapgege.app'
+];
+
 /**
- * Generate email dengan format natural seperti alexsantoso729@arapmium.web.id
+ * Resolve domain target: mendukung satu domain, 'random'/'all', atau daftar koma
  */
-function generateRandomEmail(domain = 'arapmium.web.id') {
-  const first = FIRST_NAMES[Math.floor(Math.random() * FIRST_NAMES.length)];
-  const last = LAST_NAMES[Math.floor(Math.random() * LAST_NAMES.length)];
-  const num = Math.floor(Math.random() * 900 + 100); // 100-999
-  const username = `${first}${last}${num}`;
-  const cleanDomain = domain.replace(/^@/, '').trim();
-  return {
-    username,
-    email: `${username}@${cleanDomain}`
-  };
+function resolveTargetDomain(domain = 'arapmium.web.id') {
+  const raw = String(domain || 'arapmium.web.id').trim().toLowerCase();
+  if (!raw || raw === 'random' || raw === 'all' || raw === 'acak') {
+    return AVAILABLE_DOMAINS[Math.floor(Math.random() * AVAILABLE_DOMAINS.length)];
+  }
+  if (raw.includes(',')) {
+    const list = raw.split(',').map(d => d.replace(/^@/, '').trim()).filter(Boolean);
+    if (list.length > 0) {
+      return list[Math.floor(Math.random() * list.length)];
+    }
+  }
+  return raw.replace(/^@/, '').trim();
+}
+
+/**
+ * Cek apakah email menggunakan salah satu domain yang didukung ArapMium Hub
+ */
+function isSupportedTMailDomain(email = '', configuredDomain = '') {
+  const lower = String(email || '').trim().toLowerCase();
+  if (!lower.includes('@')) return false;
+  const dom = lower.split('@')[1];
+  if (AVAILABLE_DOMAINS.includes(dom)) return true;
+  if (configuredDomain) {
+    const cfgList = String(configuredDomain).toLowerCase().split(',').map(d => d.replace(/^@/, '').trim()).filter(Boolean);
+    if (cfgList.includes(dom)) return true;
+  }
+  return false;
 }
 
 /**
@@ -66,22 +89,29 @@ function extractOtpFromText(text = '') {
 
 /**
  * Generate email dengan format natural seperti alexsantoso729@arapmium.web.id
+ * Mendukung pilihan domain: arapmium.web.id, aicgpt.my.id, arapgege.app, atau 'random'
  * Mencoba memanggil API resmi /api/generate-email, jika offline fallback ke generator lokal
  */
 async function generateRandomEmail(domain = 'arapmium.web.id', apiUrl = 'https://arapmium.web.id') {
-  const cleanDomain = domain.replace(/^@/, '').trim();
+  const cleanDomain = resolveTargetDomain(domain);
   const cleanBase = apiUrl.replace(/\/+$/, '');
 
   // 1. Coba request langsung ke endpoint ArapMium Hub
   try {
-    const res = await fetch(`${cleanBase}/api/generate-email?domain=${cleanDomain}`, {
+    const res = await fetch(`${cleanBase}/api/generate-email?domain=${encodeURIComponent(cleanDomain)}`, {
       headers: { 'Accept': 'application/json' },
       signal: AbortSignal.timeout(5000)
     });
     if (res.ok) {
       const data = await res.json();
       if (data && data.success && data.email) {
-        return { username: data.username, email: data.email };
+        const apiEmail = String(data.email).trim();
+        // Pastikan domain hasil API sesuai domain yang diminta
+        if (apiEmail.toLowerCase().endsWith(`@${cleanDomain}`)) {
+          return { username: data.username || apiEmail.split('@')[0], email: apiEmail, domain: cleanDomain };
+        }
+        const uname = data.username || apiEmail.split('@')[0];
+        return { username: uname, email: `${uname}@${cleanDomain}`, domain: cleanDomain };
       }
     }
   } catch (_) {}
@@ -93,7 +123,8 @@ async function generateRandomEmail(domain = 'arapmium.web.id', apiUrl = 'https:/
   const username = `${first}${last}${num}`;
   return {
     username,
-    email: `${username}@${cleanDomain}`
+    email: `${username}@${cleanDomain}`,
+    domain: cleanDomain
   };
 }
 
@@ -113,11 +144,14 @@ async function fetchTMailOtp(email, apiUrl = 'https://arapmium.web.id', apiKey =
   const startTime = Date.now();
 
   // Daftar endpoint (ArapMium Hub & TMail Standar)
+  const emailDomain = (email.split('@')[1] || '').toLowerCase();
   const endpoints = [
-    // 1. Endpoint ArapMium Hub (Publik, tanpa API key)
+    // 1. Endpoint ArapMium Hub (Publik, tanpa API key — selalu kirim email lengkap dengan domain)
     `${cleanBase}/email/${encodeURIComponent(email)}?json=true`,
-    `${cleanBase}/email/${encodeURIComponent(username)}?json=true`,
   ];
+  if (emailDomain === 'arapmium.web.id') {
+    endpoints.push(`${cleanBase}/email/${encodeURIComponent(username)}?json=true`);
+  }
 
   // 2. Jika ada apiKey diisi di .env, tambahkan juga endpoint TMail standar
   if (apiKey && apiKey !== 'eduedu') {
@@ -258,6 +292,9 @@ async function fetchTMailResetLink(email, apiUrl = 'https://arapmium.web.id', af
 }
 
 module.exports = {
+  AVAILABLE_DOMAINS,
+  resolveTargetDomain,
+  isSupportedTMailDomain,
   generateRandomEmail,
   extractOtpFromText,
   fetchTMailOtp,
