@@ -38,6 +38,7 @@ const AKUN_GAGAL_FILE       = path.join(__dirname, 'akun_gagal.txt');
 const AKUN_TERKAIT_FILE     = path.join(__dirname, 'akun_terkait.txt');
 const AKUN_RESET_FILE       = path.join(__dirname, 'akun_reset_password.txt');
 const AKUN_LEPAS_GOOGLE_FILE = path.join(__dirname, 'akun_lepas_google.txt');
+const AKUN_UBAH_EMAIL_FILE   = path.join(__dirname, 'akun_ubah_email.txt');
 const AKUN_TERDAFTAR_FILE   = path.join(__dirname, 'akun_terdaftar.txt');
 const AKUN_JOIN_TIM_FILE    = path.join(__dirname, 'akun_join_tim.txt');
 const JOIN_ACCOUNTS_FILE    = (process.env.join_accounts_file || process.env.JOIN_ACCOUNTS_FILE || path.join(__dirname, 'akun_login_join.txt')).trim();
@@ -57,6 +58,9 @@ if (!fs.existsSync(AKUN_RESET_FILE)) {
 }
 if (!fs.existsSync(AKUN_LEPAS_GOOGLE_FILE)) {
   fs.writeFileSync(AKUN_LEPAS_GOOGLE_FILE, '', 'utf8');
+}
+if (!fs.existsSync(AKUN_UBAH_EMAIL_FILE)) {
+  fs.writeFileSync(AKUN_UBAH_EMAIL_FILE, '', 'utf8');
 }
 if (!fs.existsSync(AKUN_TERDAFTAR_FILE)) {
   fs.writeFileSync(AKUN_TERDAFTAR_FILE, '', 'utf8');
@@ -3305,6 +3309,204 @@ async function bindEmailToAccount(page, targetEmail, tmailApiUrl, tmailApiKey) {
   return targetEmail;
 }
 
+// ─── CHANGE / UBAH EMAIL CAPCUT DI ACCOUNT CENTER ────────────────────────────
+async function changeEmailOnAccount(page, oldEmail, newEmail, tmailApiUrl, tmailApiKey) {
+  log('CHANGE', `Memulai proses Ubah Email CapCut: ${oldEmail} -> ${newEmail}...`);
+
+  // Step 1: Buka Account Center -> tab Masuk dan manajemen
+  try {
+    await page.goto('https://www.capcut.com/account-center', {
+      waitUntil: 'domcontentloaded',
+      timeout: 35000,
+    });
+  } catch (navErr) {
+    log('WARN', `Navigasi account-center lambat: ${navErr.message}. Lanjut memproses...`);
+  }
+  await wait(3000);
+
+  let tabClicked = await page.evaluate(() => {
+    const items = document.querySelectorAll('.Item-U9PBQK, div[class*="Item-"], div[role="menuitem"]');
+    if (items && items.length >= 2) {
+      items[1].click();
+      return true;
+    }
+    return false;
+  }).catch(() => false);
+
+  if (!tabClicked) {
+    const tabLocators = [
+      '.Item-U9PBQK:nth-child(2)',
+      '[key="securityPage"]',
+      'div[role="menuitem"]:nth-child(2)',
+      'text=/Sign-in and management|Security|Keamanan|Masuk dan pengelolaan|Masuk dan manajemen/i'
+    ];
+    for (const sel of tabLocators) {
+      try {
+        const el = page.locator(sel).first();
+        if (await el.isVisible({ timeout: 2000 })) {
+          await el.click({ force: true });
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+  await wait(2500);
+
+  // Step 2: Klik tombol [ Ubah / Change ] pada baris Email
+  log('FIND', 'Mencari tombol Ubah / Change di baris Email...');
+  let changeClicked = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('.bindItem-bKtjc4, div[class*="bindItem-"]'));
+    for (const item of items) {
+      const txt = item.textContent || '';
+      if (/TikTok|Google|Facebook|Apple/i.test(txt)) continue;
+      if (txt.includes('@') || /email|surel/i.test(txt)) {
+        const btn = item.querySelector('button');
+        if (btn && /^(Ubah|Change|Edit|Ganti)$/i.test((btn.textContent || '').trim())) {
+          btn.click();
+          return true;
+        }
+      }
+    }
+    const btns = Array.from(document.querySelectorAll('button'));
+    const ubahBtn = btns.find(b => /^(Ubah|Change)$/i.test((b.textContent || '').trim()));
+    if (ubahBtn) {
+      ubahBtn.click();
+      return true;
+    }
+    return false;
+  }).catch(() => false);
+
+  if (!changeClicked) {
+    const changeSels = [
+      '.bindItem-bKtjc4:first-child button:has-text("Ubah")',
+      '.bindItem-bKtjc4:first-child button:has-text("Change")',
+      'button:has-text("Ubah")',
+      'button:has-text("Change")'
+    ];
+    for (const sel of changeSels) {
+      try {
+        const btn = page.locator(sel).first();
+        if (await btn.isVisible({ timeout: 2000 })) {
+          await btn.click({ force: true });
+          changeClicked = true;
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (!changeClicked) {
+    throw new Error('Tombol Ubah / Change pada baris Email tidak ditemukan di Account Center.');
+  }
+
+  await wait(2500);
+
+  // Helper klik tombol konfirmasi utama dalam modal
+  const clickModalPrimary = async () => {
+    const ok = await page.evaluate(() => {
+      const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+      if (!modal) return false;
+      const btns = Array.from(modal.querySelectorAll('button'));
+      const btn = btns.find(b => /^(Confirm|Konfirmasi|Next|Lanjut|Lanjutkan|Continue|Save|Simpan|Kirim|Submit)$/i.test((b.textContent || '').trim()))
+        || modal.querySelector('button.lv-btn-primary, button.arco-btn-primary');
+      if (btn && !btn.disabled) {
+        btn.click();
+        return true;
+      }
+      return false;
+    }).catch(() => false);
+    if (!ok) {
+      const fallbackBtn = page.locator('div[role="dialog"] button.lv-btn-primary, div[role="dialog"] button.arco-btn-primary, div[role="dialog"] button:has-text("Konfirmasi"), div[role="dialog"] button:has-text("Confirm"), div[role="dialog"] button:has-text("Lanjutkan")').last();
+      if (await fallbackBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await fallbackBtn.click({ force: true });
+      }
+    }
+  };
+
+  // Step 3: Verifikasi OTP Email Lama (jika CapCut meminta verifikasi email lama terlebih dahulu)
+  const needsOldOtp = await page.evaluate(() => {
+    const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+    if (!modal) return false;
+    const text = (modal.textContent || '').toLowerCase();
+    const inp = modal.querySelector('input');
+    const ph = inp ? (inp.getAttribute('placeholder') || '').toLowerCase() : '';
+    return /verif|kode|code|kirim kode|send code/.test(text) || /kode|code/.test(ph);
+  }).catch(() => false);
+
+  if (needsOldOtp) {
+    log('OTP', `Tahap 1/2: Verifikasi OTP dari email lama (${oldEmail})...`);
+    // Klik tombol Kirim Kode / Send Code jika tersedia
+    await page.evaluate(() => {
+      const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+      if (!modal) return;
+      const sendBtn = Array.from(modal.querySelectorAll('button, span, a')).find(el =>
+        /^(Send code|Send|Kirim kode|Kirim|Get code|Dapatkan kode)$/i.test((el.textContent || '').trim())
+      );
+      if (sendBtn) sendBtn.click();
+    }).catch(() => {});
+    await wait(2500);
+
+    const oldOtp = await fetchTMailOtp(oldEmail, tmailApiUrl, tmailApiKey, 75, log);
+    if (!oldOtp) {
+      throw new Error(`Timeout: Tidak menerima OTP verifikasi di email lama (${oldEmail}) setelah 75 detik.`);
+    }
+    log('INPUT', `Memasukkan OTP email lama [${oldOtp}]...`);
+    const oldOtpInp = page.locator('div[role="dialog"] input, .arco-modal input').first();
+    await oldOtpInp.click({ force: true });
+    await oldOtpInp.fill(oldOtp);
+    await wait(500);
+    await clickModalPrimary();
+    await wait(3000);
+  }
+
+  // Step 4: Masukkan Email Baru
+  log('INPUT', `Tahap 2/2: Memasukkan email baru (${newEmail})...`);
+  const newEmailInp = page.locator('div[role="dialog"] input[placeholder*="email" i], div[role="dialog"] input[type="email"], div[role="dialog"] input[type="text"], div[role="dialog"] input, .arco-modal input').first();
+  await newEmailInp.waitFor({ state: 'visible', timeout: 12000 });
+  await newEmailInp.click({ force: true });
+  await newEmailInp.fill('');
+  await newEmailInp.fill(newEmail);
+  await wait(500);
+
+  // Klik tombol kirim kode / Konfirmasi untuk email baru
+  const sentNewCode = await page.evaluate(() => {
+    const modal = document.querySelector('div[role="dialog"], .arco-modal, .lv-modal');
+    if (!modal) return false;
+    const sendBtn = Array.from(modal.querySelectorAll('button, span, a')).find(el =>
+      /^(Send code|Send|Kirim kode|Kirim|Get code|Dapatkan kode)$/i.test((el.textContent || '').trim())
+    );
+    if (sendBtn) {
+      sendBtn.click();
+      return true;
+    }
+    return false;
+  }).catch(() => false);
+
+  if (!sentNewCode) {
+    await clickModalPrimary();
+  }
+  await wait(3000);
+
+  // Step 5: Ambil OTP dari inbox Email Baru
+  log('OTP', `Menunggu OTP verifikasi di email baru (${newEmail})...`);
+  const newOtp = await fetchTMailOtp(newEmail, tmailApiUrl, tmailApiKey, 75, log);
+  if (!newOtp) {
+    throw new Error(`Timeout: Tidak menerima OTP verifikasi di email baru (${newEmail}) setelah 75 detik.`);
+  }
+  log('INPUT', `Memasukkan OTP email baru [${newOtp}]...`);
+
+  const newOtpInp = page.locator('div[role="dialog"] input[placeholder*="kode" i], div[role="dialog"] input[placeholder*="code" i], div[role="dialog"] input, .arco-modal input').last();
+  await newOtpInp.click({ force: true });
+  await newOtpInp.fill(newOtp);
+  await wait(500);
+
+  await clickModalPrimary();
+  await wait(4000);
+
+  log('SUCCESS', `🎉 Email CapCut BERHASIL DIUBAH: ${oldEmail} -> ${newEmail}!`);
+  return newEmail;
+}
+
 // ─── LOGOUT BERSIH DARI SESI CAPCUT ──────────────────────────────────────────
 async function logoutCapCut(page) {
   log('LOGOUT', 'Melakukan logout dari sesi CapCut (sebelum reset sandi)...');
@@ -4806,6 +5008,43 @@ async function processAccount(email, password, rawLine) {
       return { success: true, email, boundEmail: targetEmail, newPassword: targetPass, googleUnlinked: unlinkRes.unlinked };
     }
 
+    // ─── KHUSUS MODE: UBAH EMAIL CAPCUT (GANTI DOMAIN / EMAIL LAMA -> BARU) ────
+    if (PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') {
+      log('MODE', `Mode: UBAH EMAIL CAPCUT (${email}) -> domain @${TMAIL_DOMAIN}`);
+
+      let oldEmail = email;
+      let targetPass = password || NEW_PASSWORD;
+      if (rawLine && rawLine.includes('@')) {
+        const parts = rawLine.split(/[:|]/);
+        const arapMatch = parts.find(p => isSupportedTMailDomain(p.trim(), TMAIL_DOMAIN));
+        if (arapMatch) {
+          oldEmail = arapMatch.trim();
+        } else if (parts.length >= 3 && parts[2].includes('@')) {
+          oldEmail = parts[2].trim();
+        }
+        if (parts.length >= 2 && parts[1] && !parts[1].includes('@')) {
+          targetPass = parts[1].trim();
+        }
+      }
+
+      // Login menggunakan email lama + password
+      await loginCapCutWithEmail(page, oldEmail, targetPass, TMAIL_API_URL, TMAIL_API_KEY);
+
+      // Generate email baru dengan domain aktif (arapmium.web.id / aicgpt.my.id / arapgege.app / random)
+      const { email: newEmail } = await generateRandomEmail(TMAIL_DOMAIN, TMAIL_API_URL);
+      log('CHANGE', `Target email baru: ${newEmail}`);
+
+      const changedEmail = await changeEmailOnAccount(page, oldEmail, newEmail, TMAIL_API_URL, TMAIL_API_KEY);
+
+      const recordLine = `${changedEmail}|${targetPass}|old:${oldEmail}|${new Date().toLocaleString('id-ID')}`;
+      fs.appendFileSync(AKUN_UBAH_EMAIL_FILE, recordLine + '\n', 'utf8');
+      moveAccountToDone(email, rawLine);
+
+      console.log(`###TELE_CHANGE_EMAIL_SUCCESS###${oldEmail}###${changedEmail}###${targetPass}###`);
+      await wait(2000);
+      return { success: true, email: oldEmail, newEmail: changedEmail, password: targetPass };
+    }
+
     // ─── KHUSUS MODE: DAFTAR AKUN CAPCUT BARU (EMAIL ARAPMIUM + PASSWORD) ─────────
     if (PLAN_MODE === 'register' || PLAN_MODE === 'daftar') {
       log('MODE', `Mode: DAFTAR AKUN BARU CAPCUT (@${TMAIL_DOMAIN})`);
@@ -5072,6 +5311,7 @@ async function main() {
   else if (PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind') planSubtitle = ' (Kaitkan Email + Reset Password + Unlink Google)';
   else if (PLAN_MODE === 'bind_unlink') planSubtitle = ' (Kaitkan Email + Unlink Google)';
   else if (PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') planSubtitle = ' (Unlink Google Saja)';
+  else if (PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') planSubtitle = ` (Ubah Email -> @${TMAIL_DOMAIN})`;
   else if (PLAN_MODE.includes('reset')) planSubtitle = ' (Reset Password)';
   console.log(`          Mode: ${PLAN_MODE.toUpperCase()}${planSubtitle}`);
   console.log('======================================================');
@@ -5129,6 +5369,19 @@ async function main() {
         if (parts[0]) set.add(parts[0].trim().toLowerCase());
         const gMatch = l.match(/gsuite:([^\s|]+)/i);
         if (gMatch && gMatch[1]) set.add(gMatch[1].trim().toLowerCase());
+      });
+    }
+    doneEmails = set;
+  } else if (PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') {
+    const set = new Set();
+    if (fs.existsSync(AKUN_UBAH_EMAIL_FILE)) {
+      fs.readFileSync(AKUN_UBAH_EMAIL_FILE, 'utf8').split('\n').forEach(line => {
+        const l = line.trim();
+        if (!l) return;
+        const parts = l.split('|');
+        if (parts[0]) set.add(parts[0].trim().toLowerCase());
+        const oldM = l.match(/old:([^\s|]+)/i);
+        if (oldM && oldM[1]) set.add(oldM[1].trim().toLowerCase());
       });
     }
     doneEmails = set;
@@ -5220,6 +5473,28 @@ async function main() {
     ? [...rawAccounts]
     : rawAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
 
+  // Jika mode change_email dan antrean gsuite kosong, otomatis baca dari akun_lepas_google.txt / akun_reset_password.txt / akun_terdaftar.txt
+  if ((PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email') && accounts.length === 0) {
+    for (const srcF of [AKUN_LEPAS_GOOGLE_FILE, AKUN_RESET_FILE, AKUN_TERDAFTAR_FILE, AKUN_TERKAIT_FILE]) {
+      if (!fs.existsSync(srcF)) continue;
+      const fallbackAccounts = fs.readFileSync(srcF, 'utf8')
+        .split('\n')
+        .map(l => l.trim())
+        .filter(l => l && l.includes('@'))
+        .map(line => {
+          const parts = line.split(/[:|]/);
+          return { email: parts[0].trim(), password: parts[1] ? parts[1].trim() : NEW_PASSWORD, raw: line };
+        });
+      const pendingFallback = fallbackAccounts.filter(acc => !doneEmails.has(acc.email.toLowerCase()));
+      if (pendingFallback.length > 0) {
+        rawAccounts = fallbackAccounts;
+        accounts = pendingFallback;
+        log('INFO', `Otomatis beralih ke ${path.basename(srcF)} (${accounts.length} akun siap ubah email)`);
+        break;
+      }
+    }
+  }
+
   // Jika mode reset_password atau unlink_only dan antrean gsuite kosong/selesai semua, otomatis baca dari akun_reset_password.txt / akun_terkait.txt
   if ((PLAN_MODE === 'reset_password' || PLAN_MODE === 'reset' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') && accounts.length === 0) {
     const sourceFallbackFile = ((PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google') && fs.existsSync(AKUN_RESET_FILE) && fs.readFileSync(AKUN_RESET_FILE, 'utf8').trim() !== '')
@@ -5286,11 +5561,13 @@ async function main() {
       ? 'akun_join_tim.txt'
       : ((PLAN_MODE === 'register' || PLAN_MODE === 'daftar')
           ? 'akun_terdaftar.txt'
-          : ((PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google')
-              ? 'akun_lepas_google.txt'
-              : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
-                  ? 'akun_terkait.txt'
-                  : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'akun_sudah_login'))));
+          : ((PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email')
+              ? 'akun_ubah_email.txt'
+              : ((PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google')
+                  ? 'akun_lepas_google.txt'
+                  : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
+                      ? 'akun_terkait.txt'
+                      : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'akun_sudah_login')))));
     log('SUCCESS', `Semua akun sudah pernah diproses (${listName}) atau tidak ada akun tersedia!`);
     process.exit(0);
   }
@@ -5326,11 +5603,13 @@ async function main() {
     ? 'akun_join_tim.txt'
     : ((PLAN_MODE === 'register' || PLAN_MODE === 'daftar')
         ? 'akun_terdaftar.txt'
-        : ((PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google')
-            ? 'akun_lepas_google.txt'
-            : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
-                ? 'akun_terkait.txt'
-                : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'result.txt'))));
+        : ((PLAN_MODE === 'change_email' || PLAN_MODE === 'ubah_email')
+            ? 'akun_ubah_email.txt'
+            : ((PLAN_MODE === 'bind_reset_unlink' || PLAN_MODE === 'full_bind' || PLAN_MODE === 'bind_unlink' || PLAN_MODE === 'unlink_only' || PLAN_MODE === 'unlink_google')
+                ? 'akun_lepas_google.txt'
+                : ((PLAN_MODE === 'bind_only' || PLAN_MODE === 'bind')
+                    ? 'akun_terkait.txt'
+                    : (PLAN_MODE.includes('reset') ? 'akun_reset_password.txt' : 'result.txt')))));
 
   console.log('');
   console.log('------------------------------------------------------');

@@ -552,6 +552,40 @@ function mulaiBot() {
             return [];
         }
 
+        if (planMode === 'change_email' || planMode === 'ubah_email') {
+            const ubahPath = path.join(__dirname, 'akun_ubah_email.txt');
+            const doneUbah = [];
+            if (fs.existsSync(ubahPath)) {
+                fs.readFileSync(ubahPath, 'utf8').split('\n').forEach(l => {
+                    const line = l.trim();
+                    if (!line) return;
+                    const parts = line.split('|');
+                    if (parts[0]) doneUbah.push(parts[0].trim().toLowerCase());
+                    const om = line.match(/old:([^\s|]+)/i);
+                    if (om && om[1]) doneUbah.push(om[1].trim().toLowerCase());
+                });
+            }
+            const sources = [
+                path.join(__dirname, 'gsuite'),
+                path.join(__dirname, 'akun_lepas_google.txt'),
+                path.join(__dirname, 'akun_reset_password.txt'),
+                path.join(__dirname, 'akun_terdaftar.txt'),
+            ];
+            for (const src of sources) {
+                if (fs.existsSync(src)) {
+                    const list = fs.readFileSync(src, 'utf8').split('\n').filter(l => l.trim() && l.includes('@'));
+                    const pend = list.filter(a => {
+                        const parts = a.split(/[:|]/);
+                        const p0 = parts[0] ? parts[0].trim().toLowerCase() : '';
+                        const p2 = parts[2] ? parts[2].trim().toLowerCase() : '';
+                        return !doneUbah.includes(p0) && (!p2 || !doneUbah.includes(p2));
+                    });
+                    if (pend.length > 0) return pend;
+                }
+            }
+            return [];
+        }
+
         if (planMode === 'unlink_only' || planMode === 'unlink_google') {
             const gsuitePath = path.join(__dirname, 'gsuite');
             const resetPath = path.join(__dirname, 'akun_reset_password.txt');
@@ -684,6 +718,7 @@ function mulaiBot() {
         if (planMode === 'bind_reset_unlink' || planMode === 'full_bind') modeLabel = `🔥 KAITKAN + RESET + UNLINK GOOGLE (${process.env.new_password || 'masuk123'})`;
         if (planMode === 'bind_unlink') modeLabel = '🔗🔓 KAITKAN EMAIL + UNLINK GOOGLE';
         if (planMode === 'unlink_only') modeLabel = '🔓 UNLINK GOOGLE SAJA';
+        if (planMode === 'change_email') modeLabel = `🔄 UBAH EMAIL CAPCUT (${process.env.tmail_domain || 'arapmium.web.id'})`;
         if (planMode === 'reset_password') modeLabel = `🔑 RESET PASSWORD (${process.env.new_password || 'masuk123'})`;
 
         ctx.reply(
@@ -709,6 +744,7 @@ function mulaiBot() {
         if (planMode === 'bind_reset_unlink' || planMode === 'full_bind') modeLabel = `🔥 KAITKAN + RESET + UNLINK GOOGLE (${newPassEnv})`;
         if (planMode === 'bind_unlink') modeLabel = '🔗🔓 KAITKAN EMAIL + UNLINK GOOGLE';
         if (planMode === 'unlink_only') modeLabel = '🔓 UNLINK GOOGLE SAJA';
+        if (planMode === 'change_email') modeLabel = `🔄 UBAH EMAIL CAPCUT (${process.env.tmail_domain || 'arapmium.web.id'})`;
         if (planMode === 'reset_password') modeLabel = `🔑 RESET PASSWORD (${newPassEnv})`;
         if (planMode === 'register' || planMode === 'daftar') modeLabel = '✨ DAFTAR AKUN BARU CAPCUT';
         if (planMode === 'daftar_join') modeLabel = '✨ DAFTAR + JOIN TIM CAPCUT';
@@ -732,6 +768,8 @@ function mulaiBot() {
             descText = `Proses gabungan berjalan: Tautkan email (${activeDomLabel}) -> Putuskan tautan Google.`;
         } else if (planMode === 'unlink_only') {
             descText = 'Bot akan login ke akun terkait dan memutus tautan (Unlink) Google dari Account Center CapCut.';
+        } else if (planMode === 'change_email') {
+            descText = `Bot akan login ke akun CapCut, klik tombol Ubah Email, verifikasi OTP email lama, lalu menggantinya ke email baru (${activeDomLabel}) + verifikasi OTP baru. Hasil dicatat di akun_ubah_email.txt.`;
         } else if (planMode === 'reset_password') {
             descText = `Proses reset password sedang berjalan. Bot akan otomatis membuka forget-password, mengambil link dari ArapMium, dan mengatur password baru (${newPassEnv}).`;
         } else if (planMode === 'register' || planMode === 'daftar') {
@@ -983,6 +1021,40 @@ function mulaiBot() {
                     } catch (e) {
                         console.error('[TELEGRAM ERR] Parse full bind error:', e.message);
                     }
+                }
+
+                // 3c. Deteksi marker ubah email berhasil
+                if (line.includes('###TELE_CHANGE_EMAIL_SUCCESS###')) {
+                    try {
+                        const parts = line.split('###').filter(Boolean);
+                        if (parts.length >= 4) {
+                            const oldEm = parts[1];
+                            const newEm = parts[2];
+                            const cPass = parts[3];
+
+                            sessionSuccess.push({
+                                type: 'change_email',
+                                email: oldEm,
+                                boundEmail: newEm,
+                                password: cPass,
+                            });
+
+                            const msg =
+                                `🔄 <b>EMAIL CAPCUT BERHASIL DIUBAH!</b>\n\n` +
+                                `📧 <b>Email Lama:</b> <code>${escapeHtml(oldEm)}</code>\n` +
+                                `✨ <b>Email Baru:</b> <code>${escapeHtml(newEm)}</code>\n` +
+                                `🔑 <b>Password:</b> <code>${escapeHtml(cPass)}</code>\n\n` +
+                                `📋 <b>Login Baru:</b>\n<code>${escapeHtml(newEm)}|${escapeHtml(cPass)}</code>\n\n` +
+                                `📁 <i>Tersimpan di: <code>akun_ubah_email.txt</code></i>`;
+
+                            ctx.reply(msg, {
+                                parse_mode: 'HTML',
+                                ...Markup.inlineKeyboard([
+                                    [Markup.button.callback('📥 Download akun_ubah_email.txt', 'download_ubah_email')]
+                                ])
+                            }).catch(() => {});
+                        }
+                    } catch (_) {}
                 }
 
                 // 4. Deteksi marker reset password berhasil
@@ -1244,6 +1316,17 @@ function mulaiBot() {
                 } else {
                     reportMsg += `ℹ️ <i>Tidak ada akun yang berhasil diproses pada sesi ini.</i>\n\n`;
                 }
+            } else if (planMode === 'change_email') {
+                if (totalSuccess > 0) {
+                    reportMsg += `🔄 <b>RINCIAN UBAH EMAIL BERHASIL (${totalSuccess}):</b>\n`;
+                    sessionSuccess.forEach((item, idx) => {
+                        reportMsg += `${idx + 1}. <code>${escapeHtml(item.boundEmail)}|${escapeHtml(item.password)}</code>\n` +
+                                     `   <i>(Sebelumnya: ${escapeHtml(item.email)})</i>\n\n`;
+                    });
+                    reportMsg += `📁 <i>Semua data tersimpan di file <b>akun_ubah_email.txt</b></i>\n\n`;
+                } else {
+                    reportMsg += `ℹ️ <i>Tidak ada akun yang berhasil diubah emailnya pada sesi ini.</i>\n\n`;
+                }
             } else if (planMode === 'reset_password') {
                 if (totalSuccess > 0) {
                     reportMsg += `🔑 <b>RINCIAN KATA SANDI BERHASIL DI-RESET (${totalSuccess}):</b>\n`;
@@ -1313,6 +1396,10 @@ function mulaiBot() {
             } else if (planMode === 'bind_reset_unlink' || planMode === 'full_bind' || planMode === 'bind_unlink' || planMode === 'unlink_only') {
                 if (totalSuccess > 0) {
                     finishButtons.push([Markup.button.callback('📥 Download akun_lepas_google.txt', 'download_lepas_google')]);
+                }
+            } else if (planMode === 'change_email') {
+                if (totalSuccess > 0) {
+                    finishButtons.push([Markup.button.callback('📥 Download akun_ubah_email.txt', 'download_ubah_email')]);
                 }
             } else if (planMode === 'reset_password') {
                 if (totalSuccess > 0) {
@@ -1722,6 +1809,7 @@ function mulaiBot() {
                 [Markup.button.callback('🔗🔑 Kaitkan Email + Logout + Reset Sandi', 'plan_bind_reset')],
                 [Markup.button.callback('🔗 Kaitkan Email Saja', 'plan_bind')],
                 [Markup.button.callback('🔓 Putuskan Google Saja (Akun Terkait)', 'plan_unlink_only')],
+                [Markup.button.callback('🔄 Ubah Email CapCut (Ganti ke Domain Baru)', 'plan_change_email')],
                 [Markup.button.callback('🌐 Ganti Domain Email (arapmium / aicgpt / arapgege)', 'menu_tmail_domain')],
                 [
                     Markup.button.callback('🔓 Lihat Lepas Google', 'view_lepas_google'),
@@ -1822,6 +1910,26 @@ function mulaiBot() {
         askOrRunPlan(ctx, 'unlink_only');
     });
 
+    // ── ACTION: Pilih Ubah Email CapCut ──
+    bot.action('plan_change_email', async (ctx) => {
+        await ctx.answerCbQuery();
+        askOrRunPlan(ctx, 'change_email');
+    });
+
+    bot.action('download_ubah_email', async (ctx) => {
+        await ctx.answerCbQuery();
+        const ubahPath = path.join(__dirname, 'akun_ubah_email.txt');
+        if (fs.existsSync(ubahPath) && fs.readFileSync(ubahPath, 'utf8').trim()) {
+            const count = fs.readFileSync(ubahPath, 'utf8').split('\n').filter(l => l.trim()).length;
+            await ctx.replyWithDocument(
+                { source: ubahPath, filename: 'akun_ubah_email.txt' },
+                { caption: `🔄 File daftar akun CapCut hasil ubah email (${count} akun)` }
+            );
+        } else {
+            ctx.reply('ℹ️ File akun_ubah_email.txt masih kosong.');
+        }
+    });
+
     // ── ACTION: Menu Daftar Akun CapCut ──
     bot.action('menu_daftar_capcut', async (ctx) => {
         await ctx.answerCbQuery();
@@ -1869,7 +1977,7 @@ function mulaiBot() {
     });
 
     // ── ACTION: Callback Pilih Jumlah Akun ──
-    bot.action(/^run_(teams|pro|bind_only|bind_reset|bind_reset_unlink|bind_unlink|unlink_only|reset_password|register|daftar)_(\d+)$/, async (ctx) => {
+    bot.action(/^run_(teams|pro|bind_only|bind_reset|bind_reset_unlink|bind_unlink|unlink_only|change_email|reset_password|register|daftar)_(\d+)$/, async (ctx) => {
         await ctx.answerCbQuery();
         const planMode = ctx.match[1];
         const count = parseInt(ctx.match[2], 10);
